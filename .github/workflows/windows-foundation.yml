@@ -1,0 +1,31 @@
+name: Windows foundation candidate
+on:
+  push:
+    branches:
+      - dev/windows-foundation-001
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Rust MSVC
+        shell: pwsh
+        run: rustup default stable-x86_64-pc-windows-msvc
+      - name: Test and build foundation
+        shell: pwsh
+        run: ./scripts/build-windows-foundation.ps1
+      - name: Upload unsigned foundation artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-foundation-unsigned
+          path: buildverra-foundation-output/
+          if-no-files-found: error
+          retention-days: 7

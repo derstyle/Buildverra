@@ -21,9 +21,11 @@ fn archive_location(run: u64, attempt: u64, filename: &str) -> Result<(PathBuf, 
     } else if filename == "Buildverra-Artifact-Inspector-0.1.0.pyz" {
         "Buildverra-Lab/artifact-inspector"
     } else { return Err("Unsupported local artifact".into()); };
-    let folder = base.join(relative).join(format!("run-{run}-attempt-{attempt}"))
+    let root = base.join(relative).canonicalize().map_err(|e| e.to_string())?;
+    if !root.starts_with(&base) { return Err("Archive root is outside local archive".into()); }
+    let folder = root.join(format!("run-{run}-attempt-{attempt}"))
         .canonicalize().map_err(|e| e.to_string())?;
-    if !folder.starts_with(&base) { return Err("Archive path is outside local archive".into()); }
+    if folder.parent() != Some(root.as_path()) { return Err("Archive path is outside expected directory".into()); }
     let package = plain_file(&folder, filename)?;
     Ok((folder, package))
 }

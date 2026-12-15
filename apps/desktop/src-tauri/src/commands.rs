@@ -578,6 +578,7 @@ pub async fn local_artifacts() -> Result<Vec<serde_json::Value>,String> {
             (archive.join("Buildverra").join("self-build"), true),
         ] {
             if !root.exists() { continue; }
+            let display_root = root.clone();
             let root = root.canonicalize().map_err(|e| e.to_string())?;
             let base = archive.canonicalize().map_err(|e| e.to_string())?;
             if !root.starts_with(&base) { continue; }
@@ -600,7 +601,7 @@ pub async fn local_artifacts() -> Result<Vec<serde_json::Value>,String> {
                     let Ok(meta) = std::fs::symlink_metadata(file.path()) else {continue;};
                     if !meta.file_type().is_file() {continue;}
                     // Display the normal Windows path rather than a canonical \\?\ path.
-                    let package = entry.path().join(&filename);
+                    let package = display_root.join(&name).join(&filename);
                     results.push(serde_json::json!({"run_id":run,"attempt":attempt,"name":display_name,"bytes":meta.len(),"path":package.to_string_lossy()}));
                 }
             }

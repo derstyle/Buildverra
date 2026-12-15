@@ -112,6 +112,9 @@ impl AuthManager {
     pub async fn login_with_pat(&self, token: &str) -> Result<GitHubUser> {
         let user = self.validate_token(token).await?;
         keychain::store_token(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, token)?;
+        if keychain::get_token(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)?.as_deref() != Some(token) {
+            return Err(anyhow!("Saved GitHub login could not be read back"));
+        }
         let mut state = self.state.write().await;
         *state = Some(AuthState {
             token: token.to_string(),

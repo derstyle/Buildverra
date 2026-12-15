@@ -49,7 +49,7 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
   }
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => { void refresh(); }, 6000);
+    const timer = window.setInterval(() => { void refresh(); }, 15000);
     return () => window.clearInterval(timer);
   }, [authenticated]);
   useEffect(() => {
@@ -70,7 +70,7 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
     } catch (e) { setError(String(e)); void refresh(); }
     finally { action.current = false; setBusy(false); }
   }
-  const targetName = (t: string) => t === "artifact-inspector" ? "Artifact Inspector" : /^buildverra-\d+$/.test(t) ? "Buildverra 0.0." + Number(t.slice(10)) : "No build target available";
+  const targetName = (t: string) => t === "artifact-inspector" ? "Artifact Inspector" : /^buildverra-\d+$/.test(t) ? "Buildverra 0.0." + Number(t.slice("buildverra-".length)) : "No build target available";
   const filtered = files.filter(f => (f.name + " " + f.run_id + " " + f.attempt).toLowerCase().includes(query.toLowerCase()));
   const pageSize = 5;
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));

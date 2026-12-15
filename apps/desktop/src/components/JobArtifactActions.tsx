@@ -10,7 +10,7 @@ export function useLocalJobArtifacts() {
     let alive = true;
     const refresh = () => invoke<LocalArtifact[]>("local_artifacts")
       .then(data => { if (alive) setFiles(data); })
-      .catch(() => { if (alive) setFiles([]); });
+      .catch(() => { /* Preserve known artifacts during temporary archive errors. */ });
     void refresh();
     const timer = window.setInterval(refresh, 4000);
     return () => { alive = false; window.clearInterval(timer); };

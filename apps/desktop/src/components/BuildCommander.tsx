@@ -8,7 +8,7 @@ type Artifact = { run_id: string; attempt: string; name: string; bytes: number; 
 
 export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo[]; authenticated: boolean }) {
   const [runs, setRuns] = useState<Run[]>([]);
-  const [target, setTarget] = useState("buildverra-007");
+  const [target, setTarget] = useState("buildverra-008");
   const [performance, setPerformance] = useState("balanced");
   const [files, setFiles] = useState<Artifact[]>([]);
   const [ready, setReady] = useState(false);
@@ -69,7 +69,7 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
       <div>
         <h2 style={{fontSize:18,margin:"0 0 6px"}}>Build Commander</h2>
-        <strong>{target === "buildverra-007" ? "Buildverra 0.07 · Self-build" : "Artifact Inspector 0.1"} · Private Lab</strong>
+        <strong>{target === "buildverra-008" ? "Buildverra 0.08 · Self-build" : target === "buildverra-007" ? "Buildverra 0.07 · Self-build" : "Artifact Inspector 0.1"} · Private Lab</strong>
         <p className="text-muted" style={{margin:"6px 0"}}>Automatic tests · local archive · no GitHub upload</p>
       </div>
       <button className="btn btn-primary" disabled={!authenticated || !ready || !runner || !!active || !!pending || busy || !["offline","online"].includes(runner.state)} onClick={()=>void start()}>
@@ -77,8 +77,8 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
       </button>
     </div>
     <div style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap",margin:"8px 0"}}>
-      <label>Build <select value={target} disabled={busy||!!active||!!pending} onChange={e=>setTarget(e.target.value)}><option value="buildverra-007">Buildverra 0.07</option><option value="artifact-inspector">Artifact Inspector</option></select></label>
-      {target === "buildverra-007" && <label>Performance <select value={performance} disabled={busy||!!active||!!pending} onChange={e=>setPerformance(e.target.value)}><option value="background">Background</option><option value="balanced">Balanced</option><option value="maximum">Maximum</option></select></label>}
+      <label>Build <select value={target} disabled={busy||!!active||!!pending} onChange={e=>setTarget(e.target.value)}><option value="buildverra-008">Buildverra 0.08</option><option value="buildverra-007">Buildverra 0.07</option><option value="artifact-inspector">Artifact Inspector</option></select></label>
+      {target !== "artifact-inspector" && <label>Performance <select value={performance} disabled={busy||!!active||!!pending} onChange={e=>setPerformance(e.target.value)}><option value="background">Background</option><option value="balanced">Balanced</option><option value="maximum">Maximum</option></select></label>}
     </div>
     <p style={{margin:"8px 0",fontWeight:600,color:pending||active?"var(--accent-yellow)":displayed?.conclusion==="success"?"var(--accent-green)":"var(--text-primary)"}}>{label}</p>
     {!authenticated?<p className="text-muted">Sign in to GitHub first.</p>:!runner?<p className="text-muted">Requires one configured App runner in the private Lab with label buildverra-lab.</p>:<p className="text-muted" style={{fontSize:12}}>Starts the existing Lab runner if stopped. Jobs run with that Windows user's permissions. Runner remains available until stopped.</p>}

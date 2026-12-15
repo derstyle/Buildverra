@@ -1,3 +1,4 @@
+import { ThermalPanel } from "../components/ThermalMonitor";
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, Link, useOutletContext } from "react-router-dom";
 import type { RunnersContextType } from "../hooks/useRunners";
@@ -191,8 +192,10 @@ function JobProgressBar({
   const elapsed = seconds === null ? "—" : Math.floor(seconds / 60) + "m " + String(seconds % 60).padStart(2, "0") + "s";
   return (
     <div style={{ minHeight: 44 }}>
-      <div className="glow-bar-track" role="progressbar" aria-label="Build active, completion unknown">
-        <div className="glow-bar-fill-indeterminate" style={{animationDuration:"3s"}} />
+      <div role="status" aria-label="Build active, completion unknown" style={{display:"flex",alignItems:"center",gap:6,color:"var(--accent-blue)",height:18}}>
+        <style>{`@keyframes bv-signal { 0%,100% { opacity:.22 } 50% {opacity:1} } @media (prefers-reduced-motion: reduce) { .bv-signal {animation:none!important;opacity:1} }`}</style>
+        {[0,1,2,3,4,5,6,7].map(i=><span key={i} className="bv-signal" aria-hidden="true" style={{width:7,height:7,borderRadius:2,background:"currentColor",animation:"bv-signal 1.6s ease-in-out infinite",animationDelay:`${i*0.14}s`}}/>)}
+        <span style={{fontSize:11,letterSpacing:1,marginLeft:5}}>PROCESS ACTIVE</span>
       </div>
       <div className="text-muted" style={{ fontSize: 11, marginTop: 6, display: "flex", gap: 8, justifyContent: "space-between" }}>
         <span title={currentStep} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentStep || "Build active · waiting for step details"}</span>
@@ -397,6 +400,7 @@ export function RunnerDetail() {
         </div>
         <div className="flex items-center gap-16">
           {config.mode === "container" && <DockerBadge />}
+          <ThermalPanel compact />
           <StatusPill state={state} currentJob={current_job} />
           {uptime_secs != null && (
             <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
@@ -486,7 +490,7 @@ export function RunnerDetail() {
                 <span style={{ fontWeight: 600, color: "var(--accent-green)" }}>
                   {jobs_completed}
                 </span>
-                <span style={{ color: "var(--text-secondary)" }}>passed</span>
+                <span style={{ color: "var(--text-secondary)" }}>passed (session)</span>
               </div>
               <div className="flex items-center gap-8" style={{ fontSize: 13 }}>
                 <span
@@ -503,7 +507,7 @@ export function RunnerDetail() {
                 >
                   {jobs_failed}
                 </span>
-                <span style={{ color: "var(--text-secondary)" }}>failed</span>
+                <span style={{ color: "var(--text-secondary)" }}>failed (session)</span>
               </div>
               {runnerMetrics && (
                 <>

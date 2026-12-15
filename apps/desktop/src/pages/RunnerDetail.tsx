@@ -1,4 +1,4 @@
-import { ProcessActivity, TimerModeControl } from "../components/ProcessActivity";
+import { ProcessActivity } from "../components/ProcessActivity";
 import { ThermalPanel } from "../components/ThermalMonitor";
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, Link, useOutletContext } from "react-router-dom";
@@ -372,7 +372,6 @@ export function RunnerDetail() {
         </div>
         <div className="flex items-center gap-16">
           {config.mode === "container" && <DockerBadge />}
-          <TimerModeControl />
           <ThermalPanel compact />
           <StatusPill state={state} currentJob={current_job} />
           {uptime_secs != null && (
@@ -392,12 +391,11 @@ export function RunnerDetail() {
         {state === "error" && runner.error_message && !actionError && (
           <div className="error-banner">{runner.error_message}</div>
         )}
-        {/* Top section: current job card on left, actions + stats on right */}
-        <div style={{ display: "flex", flexDirection: "row-reverse", flexWrap:"wrap", gap: 12, marginBottom: 10 }}>
-          <div style={{ flex: "1 1 340px", minWidth: 0 }}>
+        {/* Operational controls share a single row; the two main cards share a grid baseline. */}
+        <div className="bv-cockpit-toolbar">
             {/* Action buttons */}
             {isAuthenticated && (
-              <div className="flex items-center gap-8" style={{ marginBottom: 16 }}>
+              <div className="flex items-center gap-8" style={{flexWrap:"wrap"}}>
                 {(isTransient || deleting) && (
                   <span
                     style={{
@@ -452,7 +450,7 @@ export function RunnerDetail() {
             )}
 
             {/* Compact stats row */}
-            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginBottom: 12 }}>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems:"center" }}>
               <div className="flex items-center gap-8" style={{ fontSize: 13 }}>
                 <span
                   className="job-stat-icon job-stat-icon-green"
@@ -507,11 +505,11 @@ export function RunnerDetail() {
               )}
 
             </div>
-            <BuildCommander key={config.id} runner={runner} runners={runners} authenticated={isAuthenticated} onTools={()=>setShowEnvironment(v=>!v)}/>
-          </div>
-          {/* Right: Current Job card */}
-          <div style={{ flex: "1 1 340px", minWidth: 0 }}>
-            <div className="runner-card runner-card-job" style={{ overflow: "hidden" }}>
+
+        </div>
+        <div className="bv-cockpit-grid">
+          <div className="bv-cockpit-cell">
+            <div className="runner-card runner-card-job" style={{ overflow: "hidden",height:"100%",boxSizing:"border-box",margin:0 }}>
               <div className="runner-card-glow runner-card-glow-blue" />
               <div className="flex items-center justify-between">
                 <h3 className="runner-card-label">{current_job ? "Current Job" : "Last Job"}</h3>
@@ -576,6 +574,7 @@ export function RunnerDetail() {
                     currentStep={steps.find(s => s.status === "running")?.name}
                     jobStartedAt={runner.job_started_at ?? undefined}
                     stale={!!runnerConnectionError}
+                    showTimerControl
                   />
                   <div style={{display:"flex",flexDirection:"column",gap:4,fontSize:12,marginTop:4}}>
                     <div className="text-muted">{steps.filter(s=>["succeeded","failed","skipped","cancelled"].includes(s.status)).length}/{stepsDiscovered} discovered steps complete</div>
@@ -675,8 +674,14 @@ export function RunnerDetail() {
                 </a>
               )}
             </div>
-            {!current_job && runner.last_completed_job && <JobArtifactActions hideInstalled files={localJobArtifacts} runUrl={runner.last_completed_job.run_url} succeeded={runner.last_completed_job.succeeded} jobName={runner.last_completed_job.job_name} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>}
+
           </div>
+          <div className="bv-cockpit-cell bv-cockpit-commander">
+            <BuildCommander key={config.id} runner={runner} runners={runners} authenticated={isAuthenticated} onTools={()=>setShowEnvironment(v=>!v)}/>
+          </div>
+        </div>
+        <div className="bv-cockpit-artifact">
+            {!current_job && runner.last_completed_job && <JobArtifactActions hideInstalled files={localJobArtifacts} runUrl={runner.last_completed_job.run_url} succeeded={runner.last_completed_job.succeeded} jobName={runner.last_completed_job.job_name} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>}
         </div>
 
         {runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={"queue-"+config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}

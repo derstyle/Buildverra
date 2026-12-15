@@ -1,6 +1,6 @@
 // Read-only local telemetry. No driver installation, elevation, or build control.
 #[tauri::command]
-pub async fn thermal_snapshot() -> Result<serde_json::Value, String> {
+pub async fn thermal_snapshot(log_dir: Option<String>) -> Result<serde_json::Value, String> {
     #[cfg(target_os = "windows")]
     {
         use std::time::Duration;
@@ -33,13 +33,14 @@ if (@($out | Where-Object {$_.kind -eq 'SSD / drive'}).Count -eq 0) {
     }
   }
 }
-ConvertTo-Json -InputObject @($out) -Compress
+if ($out.Count -eq 0) { ConvertTo-Json -InputObject @{sensors=@(); diagnostic=(Get-BvThermalDiagnostic)} -Depth 5 -Compress } else { ConvertTo-Json -InputObject @($out) -Compress }
 "#);
         let mut cmd = tokio::process::Command::new(exe);
         cmd.creation_flags(0x08000000);
         cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+        if let Some(dir) = log_dir.filter(|p| p.len() < 1024 && p.as_bytes().get(1) == Some(&b':') && (p.as_bytes().get(2) == Some(&b'\\') || p.as_bytes().get(2) == Some(&b'/'))) { cmd.env("BV_THERMAL_LOG_DIR", dir); }
         cmd.kill_on_drop(true);
-        let output = tokio::time::timeout(Duration::from_secs(8), cmd.output()).await
+        let output = tokio::time::timeout(Duration::from_secs(12), cmd.output()).await
             .map_err(|_| "Temperature sensor query timed out".to_string())?
             .map_err(|e| e.to_string())?;
         if !output.status.success() { return Err("Temperature sensor query failed".into()); }
@@ -48,7 +49,7 @@ ConvertTo-Json -InputObject @($out) -Compress
         Ok(data)
     }
     #[cfg(not(target_os = "windows"))]
-    { Ok(serde_json::json!([])) }
+    { let _ = log_dir; Ok(serde_json::json!([])) }
 }
 
 /// Open the bundled upstream provider. No silent elevation or driver installation.

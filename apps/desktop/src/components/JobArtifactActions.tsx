@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import type { LogEntry } from "../api/types";
+import type { LogEntry, RunnerInfo } from "../api/types";
+
+export function canInstallUpdate(runners: RunnerInfo[], connectionError: string | null): boolean {
+  return !connectionError && runners.every(r=>!r.current_job && !r.container_id && (r.state==="offline" && r.pid==null || r.state==="online" && r.config.mode==="app" && r.pid!=null));
+}
 
 export type LocalArtifact = { run_id: string; attempt: string; name: string; bytes: number; path: string };
 
@@ -70,13 +74,13 @@ export function LocalArtifactActions({ files: items, allowInstall }: { files: Lo
   const [notice, setNotice] = useState("");
   async function act(file: LocalArtifact, install: boolean) {
     if (busy) return;
-    setBusy(true); setError(""); setNotice("");
+    setBusy(true); setError(""); setNotice(install?"Checking installer and idle runners…":"");
     try {
       await invoke(install ? "install_job_msi" : "open_job_artifact_folder", {
         run: Number(file.run_id), attempt: Number(file.attempt), filename: file.path.split(/[\\/]/).pop()
       });
       if (install) setNotice("Update handoff started. Buildverra will close and reopen after successful installation.");
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setNotice(""); setError(String(e)); }
     finally { setBusy(false); }
   }
   return <div onClick={e=>e.stopPropagation()} style={{padding:"8px 12px 10px 38px",background:"var(--bg-secondary)",borderTop:"1px solid var(--border)"}}>
@@ -87,7 +91,7 @@ export function LocalArtifactActions({ files: items, allowInstall }: { files: Lo
       </div>
       <button className="btn btn-secondary" disabled={busy} onClick={()=>void navigator.clipboard.writeText(f.path).then(()=>setNotice("Installer path copied.")).catch(e=>setError(String(e)))}>Copy path</button>
       <button className="btn btn-secondary" disabled={busy} onClick={()=>void act(f,false)}>Open folder</button>
-      {f.path.endsWith(".msi") && <button className="btn btn-primary" title={allowInstall?"Install verified local MSI; Buildverra closes automatically. Windows security prompts remain.":"Finish jobs and stop all runners before updating."} disabled={busy||!allowInstall} onClick={()=>void act(f,true)}>{allowInstall?"Install now":"Stop runners to update"}</button>}
+      {f.path.endsWith(".msi") && <button className="btn btn-primary" title={allowInstall?"Install verified local MSI. Idle app runners stop automatically; active jobs block the update. Windows security prompts remain.":"Finish active jobs or resolve runner/connection state before updating."} disabled={busy||!allowInstall} onClick={()=>void act(f,true)}>{busy?"Preparing…":allowInstall?"Install now":"Update unavailable"}</button>}
     </div>)}
     {notice && <div role="status" className="text-muted" style={{fontSize:12}}>{notice}</div>}
     {error && <div role="alert" style={{color:"var(--accent-red)",fontSize:12}}>{error}</div>}

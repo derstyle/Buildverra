@@ -1,0 +1,65 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+
+type ToolCheck = { id: string; name: string; paths: string[]; note: string };
+const profiles = [
+  { id: "tauri", name: "Rust / Tauri — Buildverra", tools: ["git","rust","cargo","node","npm","python","pwsh","msvc"] },
+  { id: "windows", name: "Windows Native — MSI / EXE", tools: ["git","msvc","pwsh"] },
+  { id: "python", name: "Python Desktop — RenderFarm Studio", tools: ["git","python"] },
+  { id: "node", name: "Node.js Desktop", tools: ["git","node","npm"] },
+  { id: "unity", name: "Unity — Plasma Path", tools: ["git","unity"] },
+  { id: "custom", name: "Custom — inventory", tools: [] },
+];
+export function EnvironmentManager() {
+  const [profile, setProfile] = useState("tauri");
+  const [extra, setExtra] = useState(() => localStorage.getItem("buildverra.environment.dirs") || "");
+  const [tools, setTools] = useState<ToolCheck[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [checked, setChecked] = useState(false);
+  async function inspect() {
+    setBusy(true); setError(""); setChecked(false);
+    try {
+      const dirs = extra.split(/\r?\n/).map(s => s.trim()).filter(Boolean).slice(0,16);
+      const data = await invoke<ToolCheck[]>("inspect_build_environment", { extraDirs: dirs });
+      setTools(data); setChecked(true);
+      localStorage.setItem("buildverra.environment.dirs", extra);
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => { void inspect(); }, []);
+  const selected = profiles.find(p => p.id === profile) || profiles[0];
+  const visible = selected.tools.length ? selected.tools.map(id => tools.find(t => t.id === id)).filter((t): t is ToolCheck => !!t) : tools;
+  const found = visible.filter(t => t.paths.length > 0).length;
+  async function installer(t: ToolCheck) {
+    if (!window.confirm("Open the official download page for " + t.name + "? Buildverra will not install or replace anything automatically.")) return;
+    try { await invoke("open_build_tool_installer", { tool: t.id }); }
+    catch (e) { setError(String(e)); }
+  }
+  return <section style={{ marginBottom: 32 }}>
+    <h2 style={{fontSize: 17, marginBottom: 12}}>Build Environment Manager</h2>
+    <div className="card">
+      <p className="text-muted">Reuse installed tools first. No automatic installation, upgrade, PATH change or environment replacement.</p>
+      <label style={{display:"block",marginTop:16,marginBottom:6}}>Build profile</label>
+      <select value={profile} onChange={e=>setProfile(e.target.value)} style={{width:"100%",maxWidth:500}}>
+        {profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+      </select>
+      <label style={{display:"block",marginTop:16,marginBottom:6}}>Existing environment folders (optional, one per line)</label>
+      <textarea value={extra} onChange={e=>setExtra(e.target.value)} rows={3} style={{width:"100%",boxSizing:"border-box"}} placeholder={"C:\\Projects\\myapp\\.venv\nC:\\Tools\\Python"} />
+      <p className="text-muted" style={{fontSize:12}}>Searches the current PATH, common installation folders, Python environments and additional folders (including Scripts / bin). Paths stay on this machine. Discovery does not alter runner PATH.</p>
+      <button className="btn btn-primary" onClick={()=>void inspect()} disabled={busy}>{busy?"Checking…":"Check environment"}</button>
+      {error && <p role="alert" style={{color:"var(--accent-red)"}}>{error}</p>}
+      {checked && <p style={{marginTop:14}}><strong>{found} / {visible.length} tools detected</strong> · Versions, SDKs and workflow PATH still need build-time validation.</p>}
+      {checked && visible.map(t=><div key={t.id} style={{borderTop:"1px solid var(--border)",padding:"12px 0"}}>
+        <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
+          <strong>{t.name}</strong>
+          <span style={{color:t.paths.length?"var(--accent-green)":"var(--accent-yellow)"}}>{t.paths.length?"Detected · reuse":"Not detected"}</span>
+          {!t.paths.length && t.id!=="winget" && <button className="btn btn-secondary" onClick={()=>void installer(t)}>Official setup ↗</button>}
+        </div>
+        <p className="text-muted" style={{fontSize:12,margin:"4px 0"}}>{t.note}</p>
+        {t.paths.map(path=><div key={path} style={{fontSize:12,overflowWrap:"anywhere"}}>{path}</div>)}
+      </div>)}
+      <p className="text-muted" style={{fontSize:12,marginTop:12}}>Profiles are starting checklists, not guarantees of build compatibility. Linux container presets remain available through the existing runner wizard; Windows MSI needs a Windows toolchain.</p>
+    </div>
+  </section>;
+}

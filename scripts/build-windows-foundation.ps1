@@ -77,7 +77,7 @@ p = root / "apps/desktop/src-tauri/src/lib.rs"
 s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.19 (Developer Preview)".into()),')
 s = s.replace('"com.buildverra.app"', '"com.dampfradlabs.buildverra"')
 s = s.replace('© 2026 HomeRun contributors', '© 2026 aGallea (HomeRun); Buildverra by dampfrad-LABS')
-s = s.replace('Manage GitHub Actions self-hosted runners', 'Based on HomeRun 0.9.1 by aGallea. Thank you for the open-source foundation.')
+s = s.replace('Manage GitHub Actions self-hosted runners', 'Based on HomeRun 0.9.1 by aGallea. Hardware telemetry: LibreHardwareMonitor 0.9.6 (MPL-2.0 and third-party terms). Thank you to both upstream projects.')
 p.write_text(s, encoding="utf-8")
 # Use the registered Buildverra public OAuth client ID; no client secret is embedded.
 p = root / "crates/daemon/src/auth/mod.rs"

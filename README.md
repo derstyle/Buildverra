@@ -25,6 +25,10 @@
 
 One internal Lab run, 15 December 2026; source revision `bfd673cc1f208089739a4939829a89206e0c070d`. Figures are a documented observation from the private build log, not an independent benchmark or a speed/cost guarantee. The source branch and build script are public. GitHub still coordinates the job and hosts source code; dependencies can require internet access.
 
+![Actual Buildverra job history: successful self-build, 15 December 2026](docs/buildverra-self-build-evidence.webp)
+
+*Original application screenshot, cropped to the completed job history.*
+
 ## What actually works
 
 - GitHub device authorization and repository discovery.

@@ -637,7 +637,7 @@ impl RunnerManager {
                 let sw = mgr.step_watcher.clone();
                 let wd2 = wd.clone();
                 tokio::spawn(async move {
-                    Self::tail_diag_logs(mgr, &rid2, &diag_dir, &wd2, sw).await;
+                    Self::tail_diag_logs(mgr, &rid2, &diag_dir, &wd2, sw, Some(pid)).await;
                 });
             }
 
@@ -718,6 +718,7 @@ impl RunnerManager {
         diag_dir: &std::path::Path,
         work_dir: &std::path::Path,
         step_watcher: WorkerLogWatcher,
+        expected_pid: Option<u32>,
     ) {
         let mut current_log: Option<std::path::PathBuf> = None;
         let mut file_offset: u64 = 0;
@@ -730,7 +731,7 @@ impl RunnerManager {
             // Check if runner still exists
             {
                 let map = manager.runners.read().await;
-                if !map.contains_key(runner_id) {
+                if !map.get(runner_id).is_some_and(|r| r.pid == expected_pid && matches!(r.state, RunnerState::Online | RunnerState::Busy)) {
                     break;
                 }
             }
@@ -810,15 +811,16 @@ impl RunnerManager {
                     line
                 };
 
+                let event_time = parse_runner_event_time(payload).unwrap_or_else(chrono::Utc::now);
                 match parse_job_event(payload) {
                     Some(JobEvent::Started(job_name)) => {
                         {
                             let mut map = manager.runners.write().await;
                             if let Some(r) = map.get_mut(runner_id) {
-                                if r.current_job.as_deref() == Some(job_name.as_str()) { continue; }
+                                if r.current_job.is_some() || r.last_completed_job.as_ref().is_some_and(|j| event_time <= j.completed_at) { continue; }
                                 r.state = RunnerState::Busy;
                                 r.current_job = Some(job_name.clone());
-                                r.job_started_at = Some(chrono::Utc::now());
+                                r.job_started_at = Some(event_time);
                                 r.last_completed_job = None;
                             }
                         }
@@ -840,7 +842,8 @@ impl RunnerManager {
                         });
                     }
                     Some(JobEvent::Completed { succeeded, result }) => {
-                        if !manager.runners.read().await.get(runner_id).is_some_and(|r| r.current_job.is_some()) { continue; }
+                        let expected_start = manager.runners.read().await.get(runner_id).and_then(|r| r.job_started_at);
+                        if !expected_start.is_some_and(|start| start <= event_time) { continue; }
                         // Capture steps before stopping the watcher
                         let steps = step_watcher
                             .get_steps(runner_id)
@@ -930,7 +933,8 @@ impl RunnerManager {
                         let history_entry = {
                             let mut map = manager.runners.write().await;
                             if let Some(r) = map.get_mut(runner_id) {
-                                let now = chrono::Utc::now();
+                                if r.job_started_at != expected_start || r.current_job.is_none() { continue; }
+                                let now = event_time;
                                 let started_at = r.job_started_at.unwrap_or(now);
                                 let duration_secs = (now - started_at).num_seconds().max(0) as u64;
 
@@ -1648,15 +1652,16 @@ impl RunnerManager {
                     }
                     // Parse job events from stdout
                     // Lines look like: "2026-03-21 19:49:31Z: Running job: TypeScript (type check + build)"
+                    let event_time = parse_runner_event_time(&line).unwrap_or_else(chrono::Utc::now);
                     match parse_job_event(&line) {
                         Some(JobEvent::Started(job_name)) => {
                             let work_dir = {
                                 let mut map = runners.write().await;
                                 if let Some(r) = map.get_mut(&rid) {
-                                    if r.current_job.as_deref() == Some(job_name.as_str()) { continue; }
+                                    if r.current_job.is_some() || r.last_completed_job.as_ref().is_some_and(|j| event_time <= j.completed_at) { continue; }
                                     r.state = RunnerState::Busy;
                                     r.current_job = Some(job_name.clone());
-                                    r.job_started_at = Some(chrono::Utc::now());
+                                    r.job_started_at = Some(event_time);
                                     r.last_completed_job = None;
                                     Some(r.config.work_dir.clone())
                                 } else {
@@ -1682,7 +1687,8 @@ impl RunnerManager {
                             }
                         }
                         Some(JobEvent::Completed { succeeded, result }) => {
-                            if !runners.read().await.get(&rid).is_some_and(|r| r.current_job.is_some()) { continue; }
+                            let expected_start = runners.read().await.get(&rid).and_then(|r| r.job_started_at);
+                            if !expected_start.is_some_and(|start| start <= event_time) { continue; }
                             let steps_data = step_watcher
                                 .get_steps(&rid)
                                 .await
@@ -1789,7 +1795,8 @@ impl RunnerManager {
                             let history_entry = {
                                 let mut map = runners.write().await;
                                 if let Some(r) = map.get_mut(&rid) {
-                                    let now = chrono::Utc::now();
+                                    if r.job_started_at != expected_start || r.current_job.is_none() { continue; }
+                                    let now = event_time;
                                     let started_at = r.job_started_at.unwrap_or(now);
                                     let duration_secs =
                                         (now - started_at).num_seconds().max(0) as u64;
@@ -1962,7 +1969,7 @@ impl RunnerManager {
             let wd = config.work_dir.clone();
             let sw = self.step_watcher.clone();
             tokio::spawn(async move {
-                Self::tail_diag_logs(mgr, &rid, &diag_dir, &wd, sw).await;
+                Self::tail_diag_logs(mgr, &rid, &diag_dir, &wd, sw, pid).await;
             });
         }
 
@@ -2302,6 +2309,12 @@ pub enum JobEvent {
 /// Expected patterns (prefixed by a timestamp the function ignores):
 /// - `"… Running job: <name>"` → [`JobEvent::Started`]
 /// - `"… completed with result: Succeeded|<other>"` → [`JobEvent::Completed`]
+fn parse_runner_event_time(line: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    let prefix = line.get(..20)?;
+    if !prefix.ends_with('Z') { return None; }
+    chrono::NaiveDateTime::parse_from_str(prefix.get(..19)?, "%Y-%m-%d %H:%M:%S").ok().map(|t| t.and_utc())
+}
+
 pub fn parse_job_event(line: &str) -> Option<JobEvent> {
     if let Some(idx) = line.find("Running job: ") {
         let job_name = line[idx + "Running job: ".len()..].to_string();
@@ -2322,6 +2335,14 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use state::RunnerState;
+
+    #[test]
+    fn runner_events_use_original_utc_time() {
+        let start = parse_runner_event_time("2026-12-15 09:20:01Z: Running job: build").unwrap();
+        let end = parse_runner_event_time("2026-12-15 09:42:51Z: Job build completed with result: Succeeded").unwrap();
+        assert_eq!((end-start).num_seconds(), 1370);
+        assert!(parse_runner_event_time("Running job: build").is_none());
+    }
 
     fn create_test_manager() -> RunnerManager {
         let dir = tempfile::tempdir().unwrap();

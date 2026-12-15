@@ -216,11 +216,7 @@ impl GitHubClient {
 
             // Match by runner_name if available, otherwise fall back to job name
             let matched_job = jobs.jobs.iter().find(|j| {
-                if let Some(rn) = j.runner_name.as_deref() {
-                    rn == runner_name
-                } else {
-                    j.name == job_name
-                }
+                j.name == job_name && j.runner_name.as_deref() == Some(runner_name)
             });
 
             if let Some(job) = matched_job {
@@ -303,11 +299,7 @@ impl GitHubClient {
             };
 
             let matched_job = jobs.jobs.iter().find(|j| {
-                if let Some(rn) = j.runner_name.as_deref() {
-                    rn == runner_name
-                } else {
-                    j.name == job_name
-                }
+                j.name == job_name && j.runner_name.as_deref() == Some(runner_name)
             });
 
             if let Some(job) = matched_job {

@@ -1,4 +1,4 @@
-# Build Buildverra Developer Preview 0.0.2 from the HomeRun 0.9.1 foundation.
+# Build Buildverra Developer Preview 0.0.3 from the HomeRun 0.9.1 foundation.
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
@@ -66,14 +66,14 @@ for name in tracked:
 cfg_path = root / "apps/desktop/src-tauri/tauri.conf.json"
 cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
 cfg["productName"] = "Buildverra"
-cfg["version"] = "0.0.2"
+cfg["version"] = "0.0.3"
 cfg["identifier"] = "com.dampfradlabs.buildverra"
 cfg["bundle"]["copyright"] = "Copyright 2026 HomeRun contributors; Buildverra modifications by dampfrad-LABS"
 cfg["bundle"]["publisher"] = "dampfrad-LABS"
 cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 # Product-facing About version is the preview version; inherited engine stays 0.9.1.
 p = root / "apps/desktop/src-tauri/src/lib.rs"
-s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.2 (Developer Preview)".into()),')
+s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.3 (Developer Preview)".into()),')
 s = s.replace('"com.buildverra.app"', '"com.dampfradlabs.buildverra"')
 p.write_text(s, encoding="utf-8")
 # Use the registered Buildverra public OAuth client ID; no client secret is embedded.
@@ -93,6 +93,83 @@ for file, expected in {
  "crates/daemon/src/auth/mod.rs": "com.buildverra.daemon",
 }.items():
     assert expected in (root/file).read_text(encoding="utf-8"), file
+
+# CPU: convert process-tree CPU (100% per logical processor) to machine share.
+p = root / "crates/daemon/src/metrics.rs"
+s = p.read_text(encoding="utf-8")
+old = "cpu_percent: total_cpu,"
+assert s.count(old) == 1
+s = s.replace(old, "cpu_percent: machine_cpu_share(total_cpu, std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)),")
+anchor = "#[derive(Debug, Clone, Serialize)]\npub struct SystemMetrics"
+assert anchor in s
+s = s.replace(anchor, """fn machine_cpu_share(raw: f64, logical_processors: usize) -> f64 {
+    (raw / logical_processors.max(1) as f64).clamp(0.0, 100.0)
+}
+
+#[cfg(test)]
+#[test]
+fn test_machine_cpu_share() {
+    assert!((machine_cpu_share(236.2, 8) - 29.525).abs() < 0.001);
+    assert_eq!(machine_cpu_share(900.0, 8), 100.0);
+    assert_eq!(machine_cpu_share(0.0, 0), 0.0);
+}
+
+""" + anchor)
+p.write_text(s, encoding="utf-8")
+# Ignore repeated start/completion messages from a runner once already processed.
+p = root / "crates/daemon/src/runner/mod.rs"
+s = p.read_text(encoding="utf-8")
+for map_name, key in [("manager.runners", "runner_id"), ("runners", "&rid")]:
+    pattern = r'(Some\(JobEvent::Started\(job_name\)\) => \{\n)(\s*)(?=(?:\{|let work_dir))'
+    # target only the branch associated with the corresponding runner map
+    matches = list(re.finditer(pattern, s))
+    found = [m for m in matches if f"{map_name}.write().await" in s[m.end():m.end()+260]]
+    if map_name == "runners":
+        found = [m for m in found if "manager.runners.write().await" not in s[m.end():m.end()+260]]
+    assert len(found) == 1, (map_name, len(found))
+    m = found[0]
+    guard = f'if {map_name}.read().await.get({key}).is_some_and(|r| r.current_job.as_deref() == Some(job_name.as_str()) && r.job_started_at.is_some()) {{ continue; }}\n{m.group(2)}'
+    s = s[:m.end()] + guard + s[m.end():]
+    pattern = r'(Some\(JobEvent::Completed \{ succeeded, result \}\) => \{\n)(\s*)'
+    matches = list(re.finditer(pattern, s))
+    found = [m for m in matches if ("get_steps(runner_id)" if key == "runner_id" else "get_steps(&rid)") in s[m.end():m.end()+400]]
+    assert len(found) == 1, (map_name, len(found))
+    m = found[0]
+    guard = f'if !{map_name}.read().await.get({key}).is_some_and(|r| r.current_job.is_some() && r.job_started_at.is_some()) {{ continue; }}\n{m.group(2)}'
+    s = s[:m.end()] + guard + s[m.end():]
+p.write_text(s, encoding="utf-8")
+# Make the next action visible; use the browser for the explicit workflow dispatch.
+p = root / "apps/desktop/src/pages/Repositories.tsx"
+s = p.read_text(encoding="utf-8")
+anchor = '      {/* Search */}'
+assert s.count(anchor) == 1
+s = s.replace(anchor, """      {repos.some((r) => r.full_name === "derstyle/Buildverra-Lab" && r.private) && (
+        <div className="card" style={{ marginBottom: 16, padding: 16 }}>
+          <strong>Build Commander · Lab</strong>
+          <p className="text-muted" style={{ marginTop: 6, marginBottom: 12 }}>
+            Run the manual smoke test only on an isolated Windows test machine.
+            This opens GitHub; it does not dispatch a job automatically.
+          </p>
+          <button className="btn btn-primary" onClick={async () => {
+            try {
+              const { open } = await import("@tauri-apps/plugin-shell");
+              await open("https://github.com/derstyle/Buildverra-Lab/actions/workflows/lab-smoke.yml");
+            } catch (e) { window.alert(String(e)); }
+          }}>Open test workflow ↗</button>
+        </div>
+      )}
+""" + anchor)
+p.write_text(s, encoding="utf-8")
+p = root / "apps/desktop/src/pages/Dashboard.tsx"
+s = p.read_text(encoding="utf-8").replace('label="Avg CPU"', 'label="Avg runner CPU (host %)"')
+p.write_text(s, encoding="utf-8")
+# WiX installer branding paths are relative to the Tauri project.
+cfg_path = root / "apps/desktop/src-tauri/tauri.conf.json"
+cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+cfg["bundle"]["windows"]["wix"]["bannerPath"] = "icons/buildverra-banner.bmp"
+cfg["bundle"]["windows"]["wix"]["dialogImagePath"] = "icons/buildverra-dialog.bmp"
+cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+
 print("Buildverra product and runtime namespace prepared.")
 '@
 $branding | python -
@@ -105,8 +182,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
     Push-Location (Join-Path $root 'apps/desktop')
     try {
         Invoke-Checked npm.cmd @('ci')
-        $logo = Join-Path $root 'docs/brand.svg'
-        $svg = (Get-Content -Raw -LiteralPath $logo).Replace('viewBox="0 0 64 64"', 'width="512" height="512" viewBox="0 0 64 64"')
+        $logo = Join-Path $root 'docs/hero.svg'
+        $svg = (Get-Content -Raw -LiteralPath $logo).Replace('viewBox="0 0 512 512"', 'width="512" height="512" viewBox="0 0 512 512"')
         $iconInput = Join-Path (Get-Location).Path 'buildverra-icon.svg'
         [IO.File]::WriteAllText($iconInput, $svg)
         Invoke-Checked npm.cmd @('run','tauri','--','icon',$iconInput)
@@ -115,6 +192,35 @@ if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
         $html = Get-Content -Raw 'index.html'
         [IO.File]::WriteAllText((Join-Path (Get-Location).Path 'index.html'), $html.Replace('/vite.svg','/buildverra.svg'))
         Add-Type -AssemblyName System.Drawing
+
+        # WiX artwork uses the exact website emblem, in the standard bitmap dimensions.
+        $image = [System.Drawing.Image]::FromFile((Resolve-Path 'src-tauri/icons/128x128.png').Path)
+        try {
+            foreach ($kind in @('banner','dialog')) {
+                $h = if ($kind -eq 'banner') { 58 } else { 312 }
+                $bmp = [System.Drawing.Bitmap]::new(493, $h, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+                $g = [System.Drawing.Graphics]::FromImage($bmp)
+                $dark = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(11,16,33))
+                $blue = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(107,155,255))
+                $white = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::White)
+                $font = [System.Drawing.Font]::new('Segoe UI', 14, [System.Drawing.FontStyle]::Bold)
+                try {
+                    $g.Clear([System.Drawing.Color]::White)
+                    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+                    if ($kind -eq 'dialog') {
+                        $g.FillRectangle($dark, 0, 0, 164, 312)
+                        $g.DrawImage($image, 24, 66, 116, 116)
+                        $g.DrawString('Buildverra', $font, $white, 24, 195)
+                        $g.FillRectangle($blue, 24, 228, 116, 2)
+                    } else {
+                        $g.FillRectangle($dark, 405, 0, 88, 58)
+                        $g.DrawImage($image, 422, 3, 52, 52)
+                    }
+                    $bmp.Save((Join-Path (Get-Location).Path "src-tauri/icons/buildverra-$kind.bmp"), [System.Drawing.Imaging.ImageFormat]::Bmp)
+                } finally { $font.Dispose(); $white.Dispose(); $blue.Dispose(); $dark.Dispose(); $g.Dispose(); $bmp.Dispose() }
+            }
+        } finally { $image.Dispose() }
+
         $colors = @{ idle='SlateGray'; active='LimeGreen'; error='Crimson'; offline='DarkOrange' }
         foreach ($state in $colors.Keys) {
             $bitmap = [System.Drawing.Bitmap]::new((Resolve-Path 'src-tauri/icons/32x32.png').Path)
@@ -133,7 +239,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
     } finally { Pop-Location }
     $msiRoot = Join-Path $root 'apps/desktop/src-tauri/target/release/bundle/msi'
     $msis = @(Get-ChildItem -LiteralPath $msiRoot -Filter '*.msi' -File)
-    if ($msis.Count -ne 1 -or $msis[0].Name -notlike 'Buildverra_0.0.2*') { throw 'Expected exactly one branded Buildverra 0.0.2 MSI.' }
+    if ($msis.Count -ne 1 -or $msis[0].Name -notlike 'Buildverra_0.0.3*') { throw 'Expected exactly one branded Buildverra 0.0.3 MSI.' }
     $out = Join-Path $root 'buildverra-foundation-output'
     New-Item -ItemType Directory -Force -Path $out | Out-Null
     Copy-Item $msis[0].FullName $out -Force

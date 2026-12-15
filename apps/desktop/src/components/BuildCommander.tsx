@@ -66,7 +66,7 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
       }
       if (current.state === "offline") await api.startRunner(current.config.id);
       else if (current.state !== "online") throw new Error("Lab runner is not idle.");
-      const result = await invoke<{ accepted: boolean; previous_run_id: number | null }>("lab_build_dispatch", { target, performance });
+      const result = await invoke<{ accepted: boolean; previous_run_id: number | null }>("lab_build_dispatch", { target, performance, parallelRunners: Math.min(10, Math.max(1, 1 + runners.filter(r=>r.config.id!==current.config.id && (r.state==="online" || r.state==="busy")).length)) });
       if (!result.accepted) throw new Error("GitHub did not accept the request.");
       setPending({ previous: result.previous_run_id, since: Date.now() });
       void refresh();

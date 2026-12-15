@@ -112,6 +112,8 @@ pub async fn lab_build_status(State(state): State<AppState>) -> Result<Json<serd
 pub async fn lab_build_dispatch(State(state): State<AppState>, Json(request): Json<serde_json::Value>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
     let target = request["target"].as_str().unwrap_or("artifact-inspector");
     let performance = request["performance"].as_str().unwrap_or("balanced");
+    let parallel_runners = request["parallel_runners"].as_u64().unwrap_or(1);
+    if !(1..=10).contains(&parallel_runners) { return Err((StatusCode::BAD_REQUEST,"Invalid parallel runner budget".into())); }
     if !valid_lab_target(target) || !matches!(performance, "background" | "balanced" | "maximum") {
         return Err((StatusCode::BAD_REQUEST,"Unsupported Lab build target or performance profile".into()));
     }
@@ -125,7 +127,7 @@ pub async fn lab_build_dispatch(State(state): State<AppState>, Json(request): Js
     }
     let resp = client.post(format!("{LAB_API}/actions/workflows/{LAB_WORKFLOW}/dispatches"))
         .bearer_auth(&token).header("User-Agent","Buildverra")
-        .json(&serde_json::json!({"ref":"main","inputs":{"upload_to_github":false,"target":target,"performance":performance}}))
+        .json(&serde_json::json!({"ref":"main","inputs":{"upload_to_github":false,"target":target,"performance":performance,"parallel_runners":parallel_runners.to_string()}}))
         .send().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
     if !resp.status().is_success() { return Err((StatusCode::BAD_GATEWAY,format!("GitHub dispatch failed: HTTP {}",resp.status()))); }
     Ok(Json(serde_json::json!({"accepted":true,"previous_run_id":runs.first().and_then(|r|r["id"].as_u64())})))

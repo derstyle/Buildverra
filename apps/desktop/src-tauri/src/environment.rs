@@ -178,7 +178,9 @@ pub async fn setup_missing_build_tools(state: tauri::State<'_, crate::AppState>,
             return Err("Stop all runners before changing the build environment. No jobs were stopped.".into());
         }
         let inventory = inspect_build_environment(extra_dirs).await?;
-        let missing: Vec<_> = tools.into_iter().filter(|id| inventory.iter().any(|t| t.id == *id && t.paths.is_empty())).collect();
+        let mut missing: Vec<_> = tools.into_iter().filter(|id| inventory.iter().any(|t| t.id.as_str() == id.as_str() && t.paths.is_empty())).collect();
+        missing.sort();
+        missing.dedup();
         if missing.is_empty() { return Ok("Existing tools found. Nothing installed.".into()); }
         let winget = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
             .map(|p| p.join("Microsoft").join("WindowsApps").join("winget.exe"))

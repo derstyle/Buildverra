@@ -13,7 +13,7 @@ import { JobProgress } from "../components/JobProgress";
 import { DockerBadge } from "../components/DockerBadge";
 import { useJobSteps } from "../hooks/useJobSteps";
 import { useJobHistory } from "../hooks/useJobHistory";
-import { JobArtifactActions, useLocalJobArtifacts, distinctRunnerLogs } from "../components/JobArtifactActions";
+import { JobArtifactActions, useLocalJobArtifacts, distinctRunnerLogs, canInstallUpdate } from "../components/JobArtifactActions";
 import { PendingLabJobs, isLabQueueRunner } from "../components/PendingLabJobs";
 import { BuildCommander, PackageArchive } from "../components/BuildCommander";
 
@@ -181,7 +181,7 @@ export function RunnerDetail() {
   const navigate = useNavigate();
   const { auth, handleUnauthorized } = useAuth();
   const isAuthenticated = auth.authenticated;
-  const { runners, loading, startRunner, stopRunner, restartRunner, deleteRunner } =
+  const { runners, loading, error: runnerConnectionError, startRunner, stopRunner, restartRunner, deleteRunner } =
     useOutletContext<RunnersContextType>();
   const { metrics } = useMetrics();
   const runner = runners.find((r) => r.config.id === id);
@@ -684,7 +684,7 @@ export function RunnerDetail() {
                 </a>
               )}
             </div>
-            {!current_job && runner.last_completed_job && <JobArtifactActions hideInstalled files={localJobArtifacts} runUrl={runner.last_completed_job.run_url} succeeded={runner.last_completed_job.succeeded} jobName={runner.last_completed_job.job_name} allowInstall={runners.every(r=>r.state==="offline")}/>}
+            {!current_job && runner.last_completed_job && <JobArtifactActions hideInstalled files={localJobArtifacts} runUrl={runner.last_completed_job.run_url} succeeded={runner.last_completed_job.succeeded} jobName={runner.last_completed_job.job_name} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>}
           </div>
         </div>
 
@@ -1217,7 +1217,7 @@ export function RunnerDetail() {
                           </a>
                         </div>
                       </div>
-                      <JobArtifactActions hideInstalled files={localJobArtifacts} runUrl={entry.run_url} succeeded={entry.succeeded} jobName={entry.job_name} allowInstall={runners.every(r => r.state === "offline")} />
+                      <JobArtifactActions hideInstalled files={localJobArtifacts} runUrl={entry.run_url} succeeded={entry.succeeded} jobName={entry.job_name} allowInstall={canInstallUpdate(runners,runnerConnectionError)} />
                       {isExpanded && hasSteps && (
                         <div
                           style={{
@@ -1310,7 +1310,7 @@ export function RunnerDetail() {
             )}
           </div>
         )}
-        {isLabQueueRunner(runner) && <PackageArchive key={"archive-"+config.id} files={localJobArtifacts} allowInstall={runners.every(r=>r.state==="offline")}/>}
+        {isLabQueueRunner(runner) && <PackageArchive key={"archive-"+config.id} files={localJobArtifacts} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>}
       </div>
 
       {confirmDelete && (

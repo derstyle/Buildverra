@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - dev/windows-foundation-001
+      - dev/resource-monitor-004
 permissions:
   contents: read
 jobs:

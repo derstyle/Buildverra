@@ -4,6 +4,7 @@ on:
     branches:
       - dev/windows-foundation-001
       - dev/resource-monitor-004
+      - dev/simple-build-005
 permissions:
   contents: read
 jobs:

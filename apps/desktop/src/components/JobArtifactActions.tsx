@@ -42,10 +42,24 @@ export function jobArtifactMatches(file: LocalArtifact, runUrl: string | null | 
   return version ? filename === "Buildverra_0.0." + Number(version[1]) + "_x64_en-US.msi"
     : jobName === "package" && filename === "Buildverra-Artifact-Inspector-0.1.0.pyz";
 }
-export function JobArtifactActions({ files, runUrl, succeeded, jobName, allowInstall }: {
-  files: LocalArtifact[]; runUrl?: string | null; succeeded: boolean; jobName: string; allowInstall: boolean;
+export function isInstalledMsi(file: LocalArtifact, installedVersion: string | null): boolean {
+  const match = /^Buildverra_(\d+\.\d+\.\d+)_x64_en-US\.msi$/.exec(file.path.split(/[\\/]/).pop() || "");
+  return !!match && match[1] === installedVersion;
+}
+
+export function JobArtifactActions({ files, runUrl, succeeded, jobName, allowInstall, hideInstalled = false }: {
+  files: LocalArtifact[]; runUrl?: string | null; succeeded: boolean; jobName: string; allowInstall: boolean; hideInstalled?: boolean;
 }) {
-  const items = succeeded ? files.filter(f => jobArtifactMatches(f, runUrl, jobName)) : [];
+  const [installedVersion, setInstalledVersion] = useState<string | null>(null);
+  useEffect(() => {
+    if (!hideInstalled) return;
+    let alive = true;
+    void import("@tauri-apps/api/app").then(({getVersion}) => getVersion()).then(version => {
+      if (alive) setInstalledVersion(version);
+    }).catch(() => { /* Unknown installed version: keep the installer visible. */ });
+    return () => { alive = false; };
+  }, [hideInstalled]);
+  const items = succeeded ? files.filter(f => jobArtifactMatches(f, runUrl, jobName) && !(hideInstalled && isInstalledMsi(f, installedVersion))) : [];
   if (!items.length) return null;
   return <LocalArtifactActions files={items} allowInstall={allowInstall} />;
 }

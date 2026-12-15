@@ -563,7 +563,7 @@ pub async fn lab_build_dispatch(state: State<'_, AppState>, target: String, perf
     serde_json::from_str(&body).map_err(|e| e.to_string())
 }
 
-fn artifact_root() -> Result<std::path::PathBuf,String> {
+pub(crate) fn artifact_root() -> Result<std::path::PathBuf,String> {
     let home = dirs::home_dir().ok_or("Home directory unavailable")?;
     Ok(home.join(".buildverra").join("artifacts"))
 }
@@ -577,6 +577,7 @@ pub async fn local_artifacts() -> Result<Vec<serde_json::Value>,String> {
             (archive.join("Buildverra-Lab").join("artifact-inspector"), "Buildverra-Artifact-Inspector-0.1.0.pyz", "Buildverra Artifact Inspector 0.1.0"),
             (archive.join("Buildverra").join("self-build"), "Buildverra_0.0.6_x64_en-US.msi", "Buildverra 0.06 Windows MSI"),
             (archive.join("Buildverra").join("self-build"), "Buildverra_0.0.7_x64_en-US.msi", "Buildverra 0.07 Windows MSI"),
+            (archive.join("Buildverra").join("self-build"), "Buildverra_0.0.8_x64_en-US.msi", "Buildverra 0.08 Windows MSI"),
         ] {
             if !root.exists() { continue; }
             for entry in std::fs::read_dir(root).map_err(|e|e.to_string())?.flatten() {

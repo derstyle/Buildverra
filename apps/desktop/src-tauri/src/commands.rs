@@ -21,7 +21,7 @@ pub async fn start_daemon(app_handle: tauri::AppHandle) -> Result<bool, String> 
             client.health(),
         ).await;
         if matches!(check, Ok(Ok(_))) {
-            return Err("Daemon is already running".to_string());
+            return Ok(true);
         }
         // Stale socket — remove it
         #[cfg(unix)]
@@ -44,7 +44,7 @@ pub async fn start_daemon(app_handle: tauri::AppHandle) -> Result<bool, String> 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     loop {
         let fresh = crate::client::DaemonClient::default_socket();
-        if fresh.health().await.is_ok() {
+        if matches!(tokio::time::timeout(Duration::from_secs(2), fresh.health()).await, Ok(Ok(_))) {
             return Ok(true);
         }
         if tokio::time::Instant::now() >= deadline {
@@ -124,10 +124,10 @@ pub async fn restart_daemon(
 }
 
 #[tauri::command]
-pub async fn health_check(state: State<'_, AppState>) -> Result<bool, String> {
+pub async fn health_check() -> Result<bool, String> {
     // Use a fresh client to avoid mutex contention with other commands
     // that may be hanging when the daemon is down.
-    let check_client = state.client.lock().await.clone_connection();
+    let check_client = crate::client::DaemonClient::default_socket();
     match tokio::time::timeout(
         std::time::Duration::from_secs(2),
         check_client.health(),

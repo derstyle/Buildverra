@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { EnvironmentManager } from "../components/EnvironmentManager";
 import { useAuth } from "../hooks/useAuth";
 import { api } from "../api/commands";
 import { invoke } from "@tauri-apps/api/core";
@@ -169,6 +170,8 @@ export function Settings() {
       <div className="page-header">
         <h1 className="page-title">Settings</h1>
       </div>
+
+      <EnvironmentManager />
 
       {/* Auth section */}
       <section style={{ marginBottom: 32 }}>

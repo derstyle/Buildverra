@@ -357,7 +357,12 @@ if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
         Get-ChildItem 'src-tauri/resources/notifications' -Filter '*.png' -File | ForEach-Object {
             Copy-Item 'src-tauri/icons/128x128.png' $_.FullName -Force
         }
-        Write-Host 'Build phase: frontend tests'
+        Write-Host 'Build phase: prepare verified hardware sensor provider'
+    & (Join-Path $root 'scripts/prepare-thermal-provider.ps1')
+    $config = Get-Content -Raw 'src-tauri/tauri.conf.json' | ConvertFrom-Json
+    $config.bundle.resources += 'resources/thermal/'
+    $config | ConvertTo-Json -Depth 30 | Set-Content -Encoding utf8 'src-tauri/tauri.conf.json'
+    Write-Host 'Build phase: frontend tests'
         Invoke-Checked npm.cmd @('run','test')
         Write-Host 'Build phase: desktop compilation and MSI packaging'
         Invoke-Checked npm.cmd @('run','tauri','--','build','--bundles','msi')

@@ -401,6 +401,12 @@ impl GitHubClient {
         Ok(body)
     }
 
+    /// One best-effort diagnostic read for a completed failed job, never a polling loop.
+    pub async fn missing_tool_diagnostic(&self, owner: &str, repo: &str, job_id: u64) -> Option<String> {
+        let log = tokio::time::timeout(std::time::Duration::from_secs(5), self.get_job_logs(owner, repo, job_id)).await.ok()?.ok()?;
+        missing_tool_from_log(&log)
+    }
+
     /// Fetch the error/failure message for a completed job via check-run annotations.
     /// Searches recent runs to find the job by runner name, then fetches annotations.
     pub async fn get_job_failure_message(
@@ -842,5 +848,28 @@ mod tests {
         let json = r#"[{"message": null}, {"message": "Real error"}]"#;
         let result = extract_annotation_message(json);
         assert_eq!(result.as_deref(), Some("Real error"));
+    }
+}
+
+fn missing_tool_from_log(log: &str) -> Option<String> {
+    for line in log.lines().rev() {
+        let Some((_, tail)) = line.split_once("Required tool missing from PATH: ") else { continue; };
+        let tool = tail.split(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != '-').next().unwrap_or("");
+        if matches!(tool, "go" | "git" | "node" | "python" | "python3" | "pwsh" | "cargo" | "rustc" | "npm" | "wix" | "dotnet") {
+            return Some(format!("Required tool missing from runner PATH: {tool}. Check the native build environment; reuse existing tools before setup."));
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod readiness_tests {
+    use super::*;
+    #[test]
+    fn known_tool_failure_is_actionable_without_exposing_raw_log() {
+        let log = "throw \"Required tool missing from PATH: $tool\"\nRequired tool missing from PATH: go. Use existing toolchain";
+        assert!(missing_tool_from_log(log).unwrap().contains("PATH: go."));
+        assert!(missing_tool_from_log("Required tool missing from PATH: secret").is_none());
+        assert!(missing_tool_from_log("Build failed").is_none());
     }
 }

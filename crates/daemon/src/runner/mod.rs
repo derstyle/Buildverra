@@ -902,14 +902,15 @@ impl RunnerManager {
                                                 )
                                                 .await
                                             };
+                                            let diagnostic = if let Some(jid) = job_id { gh.missing_tool_diagnostic(&owner, &repo, jid).await } else { None };
                                             match msg {
                                                 Ok(msg) => {
                                                     tracing::info!("Annotation fetch result for {runner_name}: {msg:?}");
-                                                    msg
+                                                    diagnostic.or(msg)
                                                 }
                                                 Err(e) => {
                                                     tracing::warn!("Failed to fetch job annotations for {runner_name}: {e}");
-                                                    None
+                                                    diagnostic
                                                 }
                                             }
                                         } else {
@@ -1764,6 +1765,7 @@ impl RunnerManager {
                                                 )
                                                 .await
                                             };
+                                            let diagnostic = if let Some(jid) = job_id { gh.missing_tool_diagnostic(&owner, &repo, jid).await } else { None };
                                             match result {
                                                 Ok(Some(msg)) => {
                                                     tracing::info!("Annotation fetch result for {runner_name}: {msg:?}");
@@ -1778,6 +1780,7 @@ impl RunnerManager {
                                                     tracing::warn!("Failed to fetch job annotations for {runner_name}: {e}");
                                                 }
                                             }
+                                            if let Some(message) = diagnostic { error_message = Some(message); }
                                         }
                                     }
                                 }

@@ -12,8 +12,9 @@ import unittest
 
 GIB = 1024 ** 3
 
-def choose_jobs(logical, available_ram, profile):
-    logical = max(1, logical)
+def choose_jobs(logical, available_ram, profile, parallel_runners=1):
+    parallel_runners = max(1, parallel_runners)
+    logical = max(1, logical // parallel_runners)
     if profile == "maximum":
         cpu_budget, reserve = logical, 1 * GIB
     elif profile == "background":
@@ -23,7 +24,7 @@ def choose_jobs(logical, available_ram, profile):
     else:
         raise ValueError("Unknown performance profile")
     # Conservative estimate, not a hard memory limit. Linkers can need more.
-    memory_budget = max(1, (max(0, available_ram - reserve) * 2) // (3 * GIB))
+    memory_budget = max(1, (max(0, available_ram - reserve) * 2) // (3 * GIB * parallel_runners))
     return max(1, min(cpu_budget, memory_budget))
 
 def available_memory():
@@ -52,7 +53,7 @@ def cache_key(root, runner_name, rust_version):
         digest.update(path.read_bytes())
     return digest.hexdigest()[:20]
 
-def plan(profile, root, env_file):
+def plan(profile, root, env_file, parallel_runners=1):
     root = root.resolve()
     temp = Path(os.environ["RUNNER_TEMP"]).resolve()
     home = Path.home()
@@ -74,7 +75,8 @@ def plan(profile, root, env_file):
             raise RuntimeError(f"Insufficient free space on {directory.anchor}; no files deleted")
     memory = available_memory()
     logical = os.cpu_count() or 1
-    jobs = choose_jobs(logical, memory, profile)
+    jobs = choose_jobs(logical, memory, profile, parallel_runners)
+    print(f"Planned concurrent builds: {parallel_runners}; limits are advisory, not a system-wide scheduler.")
     print(f"Profile: {profile}; logical processors: {logical}; available RAM: {memory/GIB:.1f} GiB")
     print(f"Cargo parallel jobs: {jobs}; cache: {'present' if warm else 'cold'}")
     print(f"Cache directory: {cache}")
@@ -93,6 +95,9 @@ class PlanTests(unittest.TestCase):
     def test_memory_budget(self):
         self.assertEqual(choose_jobs(8, 5 * GIB, "balanced"), 2)
         self.assertEqual(choose_jobs(8, 0, "maximum"), 1)
+    def test_parallel_budget(self):
+        self.assertEqual(choose_jobs(8, 24 * GIB, "maximum", 2), 4)
+        self.assertEqual(choose_jobs(8, 24 * GIB, "balanced", 2), 2)
     def test_bad_profile(self):
         with self.assertRaises(ValueError):
             choose_jobs(8, 10 * GIB, "invalid")
@@ -101,6 +106,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--test", action="store_true")
     parser.add_argument("--profile", choices=["background", "balanced", "maximum"], default="balanced")
+    parser.add_argument("--parallel-runners", type=int, choices=range(1, 11), default=1)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--env-file", type=Path)
     args = parser.parse_args()
@@ -109,4 +115,4 @@ if __name__ == "__main__":
         sys.exit(not unittest.TextTestRunner(verbosity=2).run(suite).wasSuccessful())
     if not args.env_file:
         parser.error("--env-file required")
-    sys.exit(plan(args.profile, args.root, args.env_file))
+    sys.exit(plan(args.profile, args.root, args.env_file, args.parallel_runners))

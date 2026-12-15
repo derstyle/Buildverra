@@ -38,3 +38,59 @@ mod tests {
         assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
     }
 }
+
+
+const LAB_API: &str = "https://api.github.com/repos/derstyle/Buildverra-Lab";
+const LAB_WORKFLOW: &str = "artifact-inspector.yml";
+static DISPATCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn lab_client(state: &AppState) -> Result<(reqwest::Client, String), (StatusCode, String)> {
+    let token = state.auth.token().await.ok_or((StatusCode::UNAUTHORIZED, "Sign in with GitHub first".into()))?;
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(12)).build()
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e.to_string()))?;
+    let resp = client.get(LAB_API).bearer_auth(&token).header("User-Agent","Buildverra")
+        .send().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if !resp.status().is_success() {
+        return Err((StatusCode::BAD_GATEWAY, format!("GitHub Lab lookup failed: HTTP {}",resp.status())));
+    }
+    let repo: serde_json::Value = resp.json().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if repo["private"].as_bool() != Some(true) || repo["full_name"].as_str() != Some("derstyle/Buildverra-Lab") {
+        return Err((StatusCode::FORBIDDEN,"Build Commander is restricted to the private Lab".into()));
+    }
+    Ok((client,token))
+}
+
+async fn lab_runs(client: &reqwest::Client, token: &str) -> Result<Vec<serde_json::Value>, (StatusCode,String)> {
+    let resp = client.get(format!("{LAB_API}/actions/workflows/{LAB_WORKFLOW}/runs"))
+        .query(&[("branch","main"),("event","workflow_dispatch"),("per_page","10")])
+        .bearer_auth(token).header("User-Agent","Buildverra").send().await
+        .map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if !resp.status().is_success() { return Err((StatusCode::BAD_GATEWAY,format!("GitHub run lookup: HTTP {}",resp.status()))); }
+    let data: serde_json::Value = resp.json().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
+    let runs = data["workflow_runs"].as_array().ok_or((StatusCode::BAD_GATEWAY,"Missing workflow runs".into()))?;
+    Ok(runs.iter().map(|r| serde_json::json!({
+        "id":r["id"], "status":r["status"], "conclusion":r["conclusion"],
+        "created_at":r["created_at"], "run_started_at":r["run_started_at"],
+        "updated_at":r["updated_at"], "run_attempt":r["run_attempt"]
+    })).collect())
+}
+
+pub async fn lab_build_status(State(state): State<AppState>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
+    let (client, token) = lab_client(&state).await?;
+    Ok(Json(serde_json::json!({"runs":lab_runs(&client,&token).await?})))
+}
+
+pub async fn lab_build_dispatch(State(state): State<AppState>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
+    let _guard = DISPATCH_LOCK.lock().await;
+    let (client, token) = lab_client(&state).await?;
+    let runs = lab_runs(&client,&token).await?;
+    if runs.iter().any(|r| r["status"].as_str() != Some("completed")) {
+        return Err((StatusCode::CONFLICT,"A Lab package build is already active. Do not start it twice.".into()));
+    }
+    let resp = client.post(format!("{LAB_API}/actions/workflows/{LAB_WORKFLOW}/dispatches"))
+        .bearer_auth(&token).header("User-Agent","Buildverra")
+        .json(&serde_json::json!({"ref":"main","inputs":{"upload_to_github":false}}))
+        .send().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if !resp.status().is_success() { return Err((StatusCode::BAD_GATEWAY,format!("GitHub dispatch failed: HTTP {}",resp.status()))); }
+    Ok(Json(serde_json::json!({"accepted":true,"previous_run_id":runs.first().and_then(|r|r["id"].as_u64())})))
+}

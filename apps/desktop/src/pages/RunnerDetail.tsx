@@ -759,7 +759,7 @@ export function RunnerDetail() {
                 {logsCollapsed ? "\u25B8" : "\u25BE"}
               </span>
               <span className="runner-card-label" style={{ margin: 0, fontSize: 11 }}>
-                Runner Process Logs
+                Runner Process Logs · local time
               </span>
             </div>
             {!logsCollapsed && (
@@ -802,7 +802,10 @@ export function RunnerDetail() {
                                   : "var(--text-primary)",
                             }}
                           >
-                            {entry.line}
+                            {entry.line.replace(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}Z(?=:)/, stamp => {
+                              const date = new Date(stamp.replace(" ", "T"));
+                              return Number.isNaN(date.getTime()) ? stamp : date.toLocaleString(undefined, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+                            })}
                           </td>
                         </tr>
                       ))}

@@ -1,0 +1,73 @@
+import { useEffect, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import type { LogEntry } from "../api/types";
+
+export type LocalArtifact = { run_id: string; attempt: string; name: string; bytes: number; path: string };
+
+export function useLocalJobArtifacts() {
+  const [files, setFiles] = useState<LocalArtifact[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => invoke<LocalArtifact[]>("local_artifacts")
+      .then(data => { if (alive) setFiles(data); })
+      .catch(() => { if (alive) setFiles([]); });
+    void refresh();
+    const timer = window.setInterval(refresh, 4000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
+  return files;
+}
+
+// Only collapse duplicate runner lifecycle messages, not compiler output.
+// The raw log and GitHub job history remain unchanged.
+export function distinctRunnerLogs(entries: LogEntry[]): LogEntry[] {
+  const seen = new Map<string, number>();
+  return entries.filter(entry => {
+    if (!/^(?:Current runner version:|\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}Z: (?:Listening for Jobs|Running job:|Job .* completed with result:))/.test(entry.line)) return true;
+    const at = Date.parse(entry.timestamp);
+    if (!Number.isFinite(at)) return true;
+    const key = entry.runner_id + "|" + entry.line;
+    const previous = seen.get(key);
+    if (previous !== undefined && Math.abs(at - previous) <= 5000) return false;
+    seen.set(key, at);
+    return true;
+  });
+}
+
+export function JobArtifactActions({ files, runUrl, succeeded, jobName, allowInstall }: {
+  files: LocalArtifact[]; runUrl?: string | null; succeeded: boolean; jobName: string; allowInstall: boolean;
+}) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState("");
+  const match = runUrl?.match(/^https:\/\/github\.com\/derstyle\/Buildverra-Lab\/actions\/runs\/(\d+)(?:\/|$)/i);
+  if (!succeeded || !match) return null;
+  const items = files.filter(f => f.run_id === match[1] && (
+    (/^self_build_00[678]$/.test(jobName) && f.path.endsWith("Buildverra_0.0."+jobName.slice(-1)+"_x64_en-US.msi")) ||
+    (jobName === "package" && f.path.endsWith("Buildverra-Artifact-Inspector-0.1.0.pyz"))
+  ));
+  if (!items.length) return null;
+  async function act(file: LocalArtifact, install: boolean) {
+    if (busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await invoke(install ? "install_job_msi" : "open_job_artifact_folder", {
+        run: Number(file.run_id), attempt: Number(file.attempt), filename: file.path.split(/[\\/]/).pop()
+      });
+      if (install) setNotice("Installer opened. Follow the normal Windows setup prompts.");
+    } catch (e) { setError(String(e)); }
+    finally { setBusy(false); }
+  }
+  return <div onClick={e=>e.stopPropagation()} style={{padding:"8px 12px 10px 38px",background:"var(--bg-secondary)",borderTop:"1px solid var(--border)"}}>
+    {items.map(f => <div key={f.path} style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",padding:"4px 0"}}>
+      <div style={{flex:"1 1 270px",minWidth:0}}>
+        <div style={{fontWeight:600,fontSize:12}}>{f.path.split(/[\\/]/).pop()} <span className="text-muted">· attempt {f.attempt} · {(f.bytes/1048576).toFixed(2)} MB</span></div>
+        <div className="text-muted" title={f.path} style={{fontSize:11,overflowWrap:"anywhere",userSelect:"text"}}>{f.path}</div>
+      </div>
+      <button className="btn btn-secondary" disabled={busy} onClick={()=>void act(f,false)}>Open folder</button>
+      {f.path.endsWith(".msi") && <button className="btn btn-primary" title="Open unsigned developer MSI; SHA-256 checked again before launch" disabled={busy||!allowInstall} onClick={()=>void act(f,true)}>Install now</button>}
+    </div>)}
+    {notice && <div role="status" className="text-muted" style={{fontSize:12}}>{notice}</div>}
+    {error && <div role="alert" style={{color:"var(--accent-red)",fontSize:12}}>{error}</div>}
+  </div>;
+}

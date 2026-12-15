@@ -23,7 +23,11 @@ pub fn write_cached_version(cache_dir: &Path, version: &str) -> Result<()> {
 /// Fetches the latest GitHub Actions runner version from the GitHub releases API.
 /// Returns the version string without the "v" prefix (e.g., "2.322.0").
 pub async fn fetch_latest_version() -> Result<String> {
-    crate::runner::binary::get_latest_runner_version().await
+    let token = crate::auth::AuthManager::new()
+        .token()
+        .await
+        .ok_or_else(|| anyhow::anyhow!("Sign in to GitHub before checking runner updates"))?;
+    crate::runner::binary::get_latest_runner_version(&token).await
 }
 
 /// Checks whether a newer GitHub Actions runner version is available.

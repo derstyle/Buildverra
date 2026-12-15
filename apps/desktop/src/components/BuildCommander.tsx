@@ -2,30 +2,25 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { api } from "../api/commands";
 import type { RunnerInfo } from "../api/types";
-import { LocalArtifactActions } from "./JobArtifactActions";
+import { LocalArtifactActions, type LocalArtifact } from "./JobArtifactActions";
+import { isLabQueueRunner } from "./PendingLabJobs";
 
 type Run = { id: number; status: string; conclusion: string | null; created_at: string; run_started_at: string | null; updated_at: string; run_attempt: number };
-type Artifact = { run_id: string; attempt: string; name: string; bytes: number; path: string };
 
-export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo[]; authenticated: boolean }) {
+export function BuildCommander({ runner, runners, authenticated }: { runner: RunnerInfo; runners: RunnerInfo[]; authenticated: boolean }) {
   const [runs, setRuns] = useState<Run[]>([]);
   const [target, setTarget] = useState("");
   const [targets, setTargets] = useState<string[]>([]);
   const [performance, setPerformance] = useState("balanced");
-  const [files, setFiles] = useState<Artifact[]>([]);
-  const [showArchive, setShowArchive] = useState(false);
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(0);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ previous: number | null; since: number } | null>(null);
   const [error, setError] = useState("");
   const [statusError, setStatusError] = useState("");
-  const [archiveError, setArchiveError] = useState("");
   const polling = useRef(false);
   const action = useRef(false);
-  const lab = runners.filter(r => r.config.repo_owner === "derstyle" && r.config.repo_name === "Buildverra-Lab" && r.config.labels.includes("buildverra-lab") && r.config.mode.toLowerCase() === "app");
-  const runner = lab.length === 1 ? lab[0] : undefined;
+  const lab = runners.filter(isLabQueueRunner);
+  const eligible = isLabQueueRunner(runner) && lab.length === 1 && lab[0].config.id === runner.config.id;
   const latest = runs[0];
   const active = runs.find(r => r.status !== "completed");
   const displayed = active || latest;
@@ -33,7 +28,7 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
     if (polling.current) return;
     polling.current = true;
     try {
-      if (authenticated) {
+      if (authenticated && eligible) {
         try {
           const result = await invoke<{ runs: Run[]; targets: string[] }>("lab_build_status");
           setRuns(result.runs);
@@ -42,21 +37,27 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
           setReady(result.targets.length > 0); setStatusError("");
         } catch(e) { setReady(false); setStatusError(String(e)); }
       } else { setReady(false); }
-      try {
-        setFiles(await invoke<Artifact[]>("local_artifacts")); setArchiveError("");
-      } catch(e) { setArchiveError(String(e)); }
     } finally { polling.current = false; }
   }
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => { void refresh(); }, 15000);
+  }, [authenticated, eligible, runner.state]);
+  useEffect(() => {
+    if (!pending || runner.state === "busy") return;
+    // Bounded status checks only after an explicit dispatch, never during builds.
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      if (++tries >= 6) window.clearInterval(timer);
+      void refresh();
+    }, 15000);
     return () => window.clearInterval(timer);
-  }, [authenticated]);
+  }, [pending, runner.state]);
+  useEffect(() => { if (runner.state === "busy") setPending(null); }, [runner.state]);
   useEffect(() => {
     if (pending && latest && latest.id !== pending.previous) setPending(null);
   }, [pending, latest]);
   async function start() {
-    if (action.current || busy || active || pending || !runner || !ready || !authenticated || !targets.includes(target)) return;
+    if (action.current || busy || active || pending || !eligible || !ready || !authenticated || !targets.includes(target)) return;
     action.current = true; setBusy(true); setError("");
     try {
       const current = (await api.listRunners()).find(r => r.config.id === runner.config.id);
@@ -74,23 +75,24 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
     finally { action.current = false; setBusy(false); }
   }
   const targetName = (t: string) => t === "artifact-inspector" ? "Artifact Inspector" : /^buildverra-\d+$/.test(t) ? "Buildverra 0.0." + Number(t.slice("buildverra-".length)) : "No build target available";
-  const filtered = files.filter(f => (f.name + " " + f.run_id + " " + f.attempt).toLowerCase().includes(query.toLowerCase()));
-  const pageSize = 5;
-  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(page, pages - 1);
-  const allowInstall = runners.every(r => r.state === "offline");
   const label = pending ? "Requested — waiting for GitHub" : !displayed ? "Ready for first package" : displayed.status === "completed" ? (displayed.conclusion === "success" ? "Build completed" : "Build: " + displayed.conclusion) : displayed.status === "queued" ? "Queued — waiting for runner" : displayed.status === "in_progress" ? "Building…" : displayed.status;
   const queueSeconds = displayed?.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.run_started_at) - Date.parse(displayed.created_at))/1000)) : null;
   const runSeconds = displayed?.status === "completed" && displayed.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.updated_at) - Date.parse(displayed.run_started_at))/1000)) : null;
-  return <section className="card" style={{padding:18,marginBottom:20}}>
+  if (!eligible) return <section className="card" style={{padding:10,marginTop:8}}>
+    <strong style={{fontSize:13}}>Build Commander</strong>
+    <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:6}}>
+      <span className="text-muted" style={{fontSize:12,flex:1}}>{isLabQueueRunner(runner)?"Multiple matching Lab runners: exact routing not configured.":"Direct dispatch not configured for this repository."}</span>
+      <button className="btn btn-secondary" onClick={()=>import("@tauri-apps/plugin-shell").then(({open})=>open(`https://github.com/${runner.config.repo_owner}/${runner.config.repo_name}/actions`)).catch(e=>setError(String(e)))}>Workflows</button>
+    </div>{error && <p role="alert">{error}</p>}
+  </section>;
+  return <section className="card" style={{padding:10,marginTop:8}}>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
       <div>
-        <h2 style={{fontSize:18,margin:"0 0 6px"}}>Build Commander</h2>
-        <strong>{targetName(target)} · Private Lab</strong>
-        <p className="text-muted" style={{margin:"6px 0"}}>Automatic tests · local archive · no GitHub upload</p>
+        <strong style={{fontSize:13}}>Build Commander</strong>
+        <div className="text-muted" style={{fontSize:11}}>Private Lab · local archive · no upload</div>
       </div>
-      <button className="btn btn-primary" disabled={!authenticated || !ready || !targets.includes(target) || !runner || !!active || !!pending || busy || !["offline","online"].includes(runner.state)} onClick={()=>void start()}>
-        {busy?"Starting…":active||pending?"Build active":"Start build"}
+      <button className="btn btn-primary" disabled={!authenticated || !ready || !targets.includes(target) || !eligible || !!active || !!pending || busy || !["offline","online"].includes(runner.state)} onClick={()=>void start()}>
+        {busy?"Starting…":runner.state==="busy"||active||pending?"Build active":"Start build"}
       </button>
     </div>
     <div style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap",margin:"8px 0"}}>
@@ -98,36 +100,45 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
       {target !== "artifact-inspector" && <label>Performance <select value={performance} disabled={busy||!!active||!!pending} onChange={e=>setPerformance(e.target.value)}><option value="background">Background</option><option value="balanced">Balanced</option><option value="maximum">Maximum</option></select></label>}
     </div>
     <p style={{margin:"8px 0",fontWeight:600,color:pending||active?"var(--accent-yellow)":displayed?.conclusion==="success"?"var(--accent-green)":"var(--text-primary)"}}>{label}</p>
-    {!authenticated?<p className="text-muted">Sign in to GitHub first.</p>:!runner?<p className="text-muted">Requires one configured App runner in the private Lab with label buildverra-lab.</p>:<p className="text-muted" style={{fontSize:12}}>Starts the existing Lab runner if stopped. Jobs run with that Windows user's permissions. Runner remains available until stopped.</p>}
+    {!authenticated && <p className="text-muted" style={{fontSize:12}}>Sign in to GitHub first.</p>}
     {error && <p role="alert" style={{color:"var(--accent-red)"}}>{error}</p>}
     {statusError && <p role="alert" style={{color:"var(--accent-yellow)"}}>GitHub status unavailable: {statusError}</p>}
     {pending && Date.now()-pending.since>90000 && <p className="text-muted">Request accepted but not yet visible. Check GitHub before retrying.</p>}
-    <div style={{borderTop:"1px solid var(--border)",paddingTop:12,marginTop:12}}>
-      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
-        <strong>Local packages ({files.length})</strong>
-        <button className="btn btn-secondary" onClick={()=>invoke("open_local_archive").catch(e=>setError(String(e)))}>Open folder</button>
-      </div>
-      {archiveError && <p role="alert">{archiveError}</p>}
-      {!files.length && <p className="text-muted">No archived package on this station yet.</p>}
-      {files.length > 0 && <LocalArtifactActions files={files.slice(0,1)} allowInstall={allowInstall} />}
-      {files.length > 1 && <button className="btn btn-secondary" style={{marginTop:8}} onClick={()=>setShowArchive(v=>!v)}>{showArchive?"Hide archive":"Browse all "+files.length+" packages"}</button>}
-      {showArchive && <div style={{marginTop:10,display:"grid",gap:8}}>
-        <input aria-label="Search local packages" placeholder="Search version or run ID" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} />
-        <div style={{maxHeight:340,overflowY:"auto",border:"1px solid var(--border)"}}>
-          <LocalArtifactActions files={filtered.slice(currentPage*pageSize,(currentPage+1)*pageSize)} allowInstall={allowInstall} />
-          {!filtered.length && <p className="text-muted">No matching packages.</p>}
-        </div>
-        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
-          <button className="btn btn-secondary" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Previous</button>
-          <span className="text-muted">Page {currentPage+1} / {pages} · {filtered.length} packages</span>
-          <button className="btn btn-secondary" disabled={currentPage+1>=pages} onClick={()=>setPage(currentPage+1)}>Next</button>
-        </div>
-      </div>}
-      <details style={{marginTop:12}}><summary style={{cursor:"pointer"}}>Details</summary>
+      <details style={{marginTop:4,fontSize:12}}><summary style={{cursor:"pointer"}}>Details</summary>
+        <button className="btn btn-secondary" onClick={()=>void refresh()}>Refresh build catalog</button>
+        <p className="text-muted">Starts this Lab runner if stopped. Jobs run with this Windows user’s permissions.</p>
         <p className="text-muted">GitHub queue: {queueSeconds===null?"—":queueSeconds+" s (approx.)"} · Run: {runSeconds===null?"—":runSeconds+" s (approx.)"}</p>
         {displayed && <p>Run {displayed.id} · attempt {displayed.run_attempt} · {displayed.status}</p>}
         <p className="text-muted">Local archive only. Cloud upload is not requested.</p>
       </details>
-    </div>
   </section>;
+}
+
+export function PackageArchive({ files, allowInstall }: { files: LocalArtifact[]; allowInstall: boolean }) {
+  const [query,setQuery] = useState("");
+  const [page,setPage] = useState(0);
+  const [error,setError] = useState("");
+  const filtered = files.filter(f => (f.name+" "+f.run_id+" "+f.attempt).toLowerCase().includes(query.toLowerCase()));
+  const pageSize = 5;
+  const pages = Math.max(1,Math.ceil(filtered.length/pageSize));
+  const currentPage = Math.min(page,pages-1);
+  return <details className="card" style={{padding:"10px 14px",flex:"none",marginTop:12}}>
+    <summary style={{cursor:"pointer",fontWeight:600}}>Local package archive ({files.length})</summary>
+    <div style={{display:"grid",gap:8,marginTop:10}}>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
+        <input aria-label="Search local packages" placeholder="Search version or run ID" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} />
+        <button className="btn btn-secondary" onClick={()=>invoke("open_local_archive").catch(e=>setError(String(e)))}>Open folder</button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <div style={{maxHeight:340,overflowY:"auto",border:"1px solid var(--border)"}}>
+        <LocalArtifactActions files={filtered.slice(currentPage*pageSize,(currentPage+1)*pageSize)} allowInstall={allowInstall} />
+        {!filtered.length && <p className="text-muted">No matching packages.</p>}
+      </div>
+      <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+        <button className="btn btn-secondary" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Previous</button>
+        <span className="text-muted">Page {currentPage+1} / {pages} · {filtered.length} packages</span>
+        <button className="btn btn-secondary" disabled={currentPage+1>=pages} onClick={()=>setPage(currentPage+1)}>Next</button>
+      </div>
+    </div>
+  </details>;
 }

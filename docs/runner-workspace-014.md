@@ -1,0 +1,3 @@
+# Runner workspace 0.14
+
+Move the compact Build Commander below the existing runner actions and metrics. Keep logs, job history, timing, controls and environment checks. Show exact matching local package actions beside the last successful job and a collapsed paginated Lab archive at the bottom. Remove Build Commander from Settings. Check catalog on entry/state transitions and bound post-dispatch polling; no continuous active-build catalog polling. Existing Lab direct dispatch is retained only for an unambiguous single eligible runner. Other repositories have an explicit Workflows link; generic in-app dispatch and unique label routing remain open. No changes to the current 0.13 artifact or workflows.

@@ -13,6 +13,7 @@ import { useJobSteps } from "../hooks/useJobSteps";
 import { useJobHistory } from "../hooks/useJobHistory";
 import { JobArtifactActions, useLocalJobArtifacts, distinctRunnerLogs } from "../components/JobArtifactActions";
 import { PendingLabJobs, isLabQueueRunner } from "../components/PendingLabJobs";
+import { BuildCommander, PackageArchive } from "../components/BuildCommander";
 
 function formatUptime(secs: number): string {
   if (secs < 60) return `${secs}s`;
@@ -544,6 +545,7 @@ export function RunnerDetail() {
                 </>
               )}
             </div>
+            <BuildCommander key={config.id} runner={runner} runners={runners} authenticated={isAuthenticated}/>
           </div>
           {/* Right: Current Job card */}
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -706,6 +708,7 @@ export function RunnerDetail() {
                 </a>
               )}
             </div>
+            {!current_job && runner.last_completed_job && <JobArtifactActions files={localJobArtifacts} runUrl={runner.last_completed_job.run_url} succeeded={runner.last_completed_job.succeeded} jobName={runner.last_completed_job.job_name} allowInstall={runners.every(r=>r.state==="offline")}/>}
           </div>
         </div>
 
@@ -1337,6 +1340,7 @@ export function RunnerDetail() {
             )}
           </div>
         )}
+        {isLabQueueRunner(runner) && <PackageArchive key={config.id} files={localJobArtifacts} allowInstall={runners.every(r=>r.state==="offline")}/>}
       </div>
 
       {confirmDelete && (

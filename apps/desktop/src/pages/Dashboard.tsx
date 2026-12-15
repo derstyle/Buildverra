@@ -1,3 +1,4 @@
+import { TimerModeControl } from "../components/ProcessActivity";
 import { ThermalPanel } from "../components/ThermalMonitor";
 import { ResourceMonitor } from "../components/ResourceMonitor";
 import { useMemo, useState } from "react";
@@ -112,6 +113,7 @@ export function Dashboard() {
       <div className="page-header">
         <h1 className="page-title">Runners</h1>
         <div className="flex items-center gap-8" style={{flexWrap:"wrap"}}>
+          <TimerModeControl />
           <div role="group" aria-label="Runner display" style={{display:"inline-flex",gap:3}}><button className="btn btn-secondary" aria-pressed={layout==="cards"} style={{borderColor:layout==="cards"?"var(--accent-blue)":undefined}} onClick={()=>chooseLayout("cards")}>▦ Cards</button><button className="btn btn-secondary" aria-pressed={layout==="list"} style={{borderColor:layout==="list"?"var(--accent-blue)":undefined}} onClick={()=>chooseLayout("list")}>☰ List</button></div>
           <input aria-label="Filter runners"
             className="input"

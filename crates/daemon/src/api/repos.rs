@@ -83,7 +83,7 @@ pub async fn lab_build_status(State(state): State<AppState>) -> Result<Json<serd
 pub async fn lab_build_dispatch(State(state): State<AppState>, Json(request): Json<serde_json::Value>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
     let target = request["target"].as_str().unwrap_or("artifact-inspector");
     let performance = request["performance"].as_str().unwrap_or("balanced");
-    if !matches!(target, "artifact-inspector" | "buildverra-007") || !matches!(performance, "background" | "balanced" | "maximum") {
+    if !matches!(target, "artifact-inspector" | "buildverra-007" | "buildverra-008") || !matches!(performance, "background" | "balanced" | "maximum") {
         return Err((StatusCode::BAD_REQUEST,"Unsupported Lab build target or performance profile".into()));
     }
     let _guard = DISPATCH_LOCK.lock().await;

@@ -1478,11 +1478,11 @@ impl RunnerManager {
             // container itself runs a Linux kernel.
             let cached_runner_dir = if config.mode == RunnerMode::Container {
                 let (_, arch) = binary::detect_platform();
-                binary::ensure_runner_binary_for_container(&self.config.cache_dir(), arch)
+                binary::ensure_runner_binary_for_container(&self.config.cache_dir(), arch, auth_token)
                     .await
                     .context("Failed to download Linux runner binary for container")?
             } else {
-                ensure_runner_binary(&self.config.cache_dir())
+                ensure_runner_binary(&self.config.cache_dir(), auth_token)
                     .await
                     .context("Failed to download runner binary")?
             };

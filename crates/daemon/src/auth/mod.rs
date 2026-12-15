@@ -89,6 +89,13 @@ impl AuthManager {
                     let mut state = self.state.write().await;
                     *state = Some(AuthState { token, user });
                 }
+                Err(e) if is_rejected_token(&e) => {
+                    // A confirmed HTTP 401 is not a transient network failure.
+                    // Clear the rejected credential and require an explicit login.
+                    tracing::warn!("Stored GitHub login rejected (HTTP 401); reconnect GitHub");
+                    *self.state.write().await = None;
+                    keychain::delete_token(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)?;
+                }
                 Err(e) => {
                     // Don't delete the token — it might be a transient network error.
                     // Just log it and leave the token in keychain for next restart.
@@ -133,7 +140,7 @@ impl AuthManager {
     }
 
     pub async fn status(&self) -> AuthStatus {
-        // Try to ensure token is loaded (triggers lazy keychain restore if needed)
+        // Use the current in-memory authentication state.
         let has_token = self.token().await.is_some();
         let state = self.state.read().await;
         match &*state {
@@ -157,28 +164,8 @@ impl AuthManager {
             }
         }
 
-        // Slow path: try to restore from keychain (local-only, no network call).
-        // Skip in tests to avoid picking up real keychain tokens.
-        // The #[cfg(test)] guard only works for unit tests within this crate;
-        // integration tests (separate binaries) use the env var instead.
-        #[cfg(not(test))]
-        if std::env::var("HOMERUN_SKIP_KEYCHAIN").is_err() {
-            if let Ok(Some(token)) = keychain::get_token(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT) {
-                tracing::info!("Lazily restored auth token from keychain");
-                let mut state = self.state.write().await;
-                // Only set if still None (another task may have restored it)
-                if state.is_none() {
-                    *state = Some(AuthState {
-                        token: token.clone(),
-                        user: GitHubUser {
-                            login: "unknown".to_string(),
-                            avatar_url: String::new(),
-                        },
-                    });
-                }
-                return Some(state.as_ref().map(|s| s.token.clone()).unwrap_or(token));
-            }
-        }
+        // Only startup restore and explicit login may load credentials.
+        // Never bypass validation by reloading a rejected credential from disk.
 
         None
     }
@@ -274,15 +261,25 @@ impl AuthManager {
     }
 
     async fn validate_token(&self, token: &str) -> Result<GitHubUser> {
-        let octocrab = octocrab::Octocrab::builder()
-            .personal_token(token.to_string())
+        // Preserve the actual HTTP status for credential recovery, and bound
+        // startup validation so a slow remote API cannot block local startup indefinitely.
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(8))
+            .user_agent("Buildverra")
             .build()?;
-        let user = octocrab.current().user().await?;
-        Ok(GitHubUser {
-            login: user.login,
-            avatar_url: user.avatar_url.to_string(),
-        })
+        let user = client.get("https://api.github.com/user")
+            .bearer_auth(token)
+            .header("Accept", "application/vnd.github+json")
+            .send().await?
+            .error_for_status()?
+            .json::<GitHubUser>().await?;
+        Ok(user)
     }
+}
+
+fn is_rejected_token(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<reqwest::Error>()
+        .and_then(|e| e.status()) == Some(reqwest::StatusCode::UNAUTHORIZED)
 }
 
 #[cfg(test)]
@@ -290,6 +287,12 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use tokio::sync::RwLock;
+
+    #[test]
+    fn unrelated_errors_do_not_invalidate_credentials() {
+        assert!(!is_rejected_token(&anyhow!("network unavailable")));
+        assert!(!is_rejected_token(&anyhow!("401 in an unrelated error message")));
+    }
 
     /// Helper to create an AuthManager that is already in an authenticated state,
     /// bypassing the GitHub API call.

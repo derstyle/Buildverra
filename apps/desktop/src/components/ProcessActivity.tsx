@@ -29,7 +29,7 @@ function useTimerMode(){
 }
 export function TimerModeControl(){
   const mode=useTimerMode();
-  return <label title="Choose build timer display" style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:11,whiteSpace:"nowrap"}}><span className="text-muted">Timer</span><select style={{fontSize:11,padding:"2px 4px",maxWidth:100}} aria-label="Build timer display" value={mode} onChange={e=>{try{localStorage.setItem(timerModeKey,e.target.value);window.dispatchEvent(new Event("bv-timer-mode"));}catch{/* Keep current mode if storage is unavailable. */}}}><option value="digital">Digital</option><option value="analog">Analog</option><option value="hybrid">Hybrid</option></select></label>;
+  return <label title="Choose build timer display" style={{display:"inline-flex",alignItems:"center",gap:4,fontSize:11,whiteSpace:"nowrap"}}><select style={{fontSize:11,padding:"2px 4px",maxWidth:110}} aria-label="Build timer display" value={mode} onChange={e=>{try{localStorage.setItem(timerModeKey,e.target.value);window.dispatchEvent(new Event("bv-timer-mode"));}catch{/* Keep current mode if storage is unavailable. */}}}><option value="digital">Digital</option><option value="analog">Analog</option><option value="hybrid">Both</option></select></label>;
 }
 export function elapsedDial(startedAt:string|null|undefined,now:number):{minute:number;second:number}|null{
   const start=startedAt?Date.parse(startedAt):NaN;
@@ -54,6 +54,7 @@ export function ProcessActivity({jobStartedAt, currentStep, compact=false, stale
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{
     if(stale)return;
+    setNow(Date.now());
     const timer=window.setInterval(()=>setNow(Date.now()),1000);
     return ()=>window.clearInterval(timer);
   },[stale]);

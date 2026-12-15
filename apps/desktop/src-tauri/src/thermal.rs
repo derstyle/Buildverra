@@ -65,7 +65,14 @@ pub async fn start_thermal_provider(app: tauri::AppHandle) -> Result<String, Str
         let script = r#"
 $ErrorActionPreference = 'Stop'
 if (Get-Process -Name LibreHardwareMonitor,OpenHardwareMonitor -ErrorAction SilentlyContinue) { exit 0 }
-Start-Process -FilePath $env:BV_THERMAL_EXE -WorkingDirectory $env:BV_THERMAL_DIR -WindowStyle Minimized
+# Keep the portable provider outside the MSI install tree so later updates
+# can replace the app resources without locking a running monitor.
+$target = Join-Path $env:LOCALAPPDATA 'Buildverra\thermal\0.9.6'
+New-Item -ItemType Directory -Force -Path $target | Out-Null
+Get-ChildItem -LiteralPath $env:BV_THERMAL_DIR -Force | Copy-Item -Destination $target -Recurse -Force
+$exe = Join-Path $target 'LibreHardwareMonitor.exe'
+if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { throw 'Sensor provider copy missing.' }
+Start-Process -FilePath $exe -WorkingDirectory $target -WindowStyle Minimized
 "#;
         let mut cmd = tokio::process::Command::new(exe);
         cmd.creation_flags(0x08000000);

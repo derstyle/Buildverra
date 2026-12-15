@@ -81,6 +81,7 @@ pub struct RunnerManager {
     config: Arc<Config>,
     runners: Arc<RwLock<HashMap<String, RunnerInfo>>>,
     processes: Arc<RwLock<HashMap<String, ProcessHandle>>>,
+    update_shutdown: Arc<std::sync::atomic::AtomicBool>,
     log_tx: Arc<broadcast::Sender<LogEntry>>,
     event_tx: Arc<broadcast::Sender<RunnerEvent>>,
     recent_logs: Arc<RwLock<HashMap<String, VecDeque<LogEntry>>>>,
@@ -161,6 +162,7 @@ impl RunnerManager {
             config: Arc::new(config),
             runners: Arc::new(RwLock::new(HashMap::new())),
             processes: Arc::new(RwLock::new(HashMap::new())),
+            update_shutdown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             log_tx: Arc::new(log_tx),
             event_tx: Arc::new(event_tx),
             recent_logs: Arc::new(RwLock::new(HashMap::new())),
@@ -1108,7 +1110,13 @@ impl RunnerManager {
             estimated_job_duration_secs: None,
         };
 
-        self.runners.write().await.insert(id, runner.clone());
+        {
+            let mut runners = self.runners.write().await;
+            if self.update_shutdown.load(std::sync::atomic::Ordering::SeqCst) {
+                bail!("Buildverra update shutdown in progress");
+            }
+            runners.insert(id, runner.clone());
+        }
         self.save_to_disk().await?;
         Ok(runner)
     }
@@ -1394,6 +1402,23 @@ impl RunnerManager {
         Ok(runner.clone())
     }
 
+    /// Safe update shutdown never stops or kills a runner. Gate starts while
+    /// checking the same state lock used by normal runner transitions.
+    pub async fn begin_update_shutdown(&self) -> Result<()> {
+        let runners = self.runners.write().await;
+        if self.update_shutdown.load(std::sync::atomic::Ordering::SeqCst) {
+            bail!("Update shutdown is already in progress");
+        }
+        if runners.values().any(|r| r.state != RunnerState::Offline || r.pid.is_some() || r.container_id.is_some() || r.current_job.is_some()) {
+            bail!("Finish active jobs and stop all runners before updating; no runner was stopped");
+        }
+        if !self.processes.read().await.is_empty() {
+            bail!("Runner process is still exiting; try again once it is stopped");
+        }
+        self.update_shutdown.store(true, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+
     pub async fn update_state(&self, id: &str, state: RunnerState) -> Result<()> {
         self.update_state_with_error(id, state, None).await
     }
@@ -1406,6 +1431,9 @@ impl RunnerManager {
     ) -> Result<()> {
         let prev_running = {
             let mut runners = self.runners.write().await;
+            if self.update_shutdown.load(std::sync::atomic::Ordering::SeqCst) {
+                bail!("Buildverra update shutdown in progress");
+            }
             let runner = runners
                 .get_mut(id)
                 .ok_or_else(|| anyhow::anyhow!("Runner not found"))?;

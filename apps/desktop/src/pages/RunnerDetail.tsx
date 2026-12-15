@@ -1244,7 +1244,7 @@ export function RunnerDetail() {
                           </a>
                         </div>
                       </div>
-                      <JobArtifactActions files={localJobArtifacts} runUrl={entry.run_url} succeeded={entry.succeeded} jobName={entry.job_name} allowInstall={runners.every(r => r.state === "online" || r.state === "offline")} />
+                      <JobArtifactActions files={localJobArtifacts} runUrl={entry.run_url} succeeded={entry.succeeded} jobName={entry.job_name} allowInstall={runners.every(r => r.state === "offline")} />
                       {isExpanded && hasSteps && (
                         <div
                           style={{

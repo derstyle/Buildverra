@@ -61,7 +61,7 @@ export function LocalArtifactActions({ files: items, allowInstall }: { files: Lo
       await invoke(install ? "install_job_msi" : "open_job_artifact_folder", {
         run: Number(file.run_id), attempt: Number(file.attempt), filename: file.path.split(/[\\/]/).pop()
       });
-      if (install) setNotice("Installer opened. Follow the normal Windows setup prompts.");
+      if (install) setNotice("Update handoff started. Buildverra will close and reopen after successful installation.");
     } catch (e) { setError(String(e)); }
     finally { setBusy(false); }
   }
@@ -73,7 +73,7 @@ export function LocalArtifactActions({ files: items, allowInstall }: { files: Lo
       </div>
       <button className="btn btn-secondary" disabled={busy} onClick={()=>void navigator.clipboard.writeText(f.path).then(()=>setNotice("Installer path copied.")).catch(e=>setError(String(e)))}>Copy path</button>
       <button className="btn btn-secondary" disabled={busy} onClick={()=>void act(f,false)}>Open folder</button>
-      {f.path.endsWith(".msi") && <button className="btn btn-primary" title="Open unsigned developer MSI; SHA-256 checked again before launch" disabled={busy||!allowInstall} onClick={()=>void act(f,true)}>Install now</button>}
+      {f.path.endsWith(".msi") && <button className="btn btn-primary" title={allowInstall?"Install verified local MSI; Buildverra closes automatically. Windows security prompts remain.":"Finish jobs and stop all runners before updating."} disabled={busy||!allowInstall} onClick={()=>void act(f,true)}>{allowInstall?"Install now":"Stop runners to update"}</button>}
     </div>)}
     {notice && <div role="status" className="text-muted" style={{fontSize:12}}>{notice}</div>}
     {error && <div role="alert" style={{color:"var(--accent-red)",fontSize:12}}>{error}</div>}

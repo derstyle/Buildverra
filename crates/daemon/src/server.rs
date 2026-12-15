@@ -157,6 +157,7 @@ pub fn create_router(state: AppState) -> Router {
             get(api::preferences::get_preferences).put(api::preferences::update_preferences),
         )
         .route("/daemon/shutdown", post(api::shutdown::shutdown_daemon))
+        .route("/daemon/update-shutdown", post(api::shutdown::shutdown_for_update))
         .with_state(state)
 }
 

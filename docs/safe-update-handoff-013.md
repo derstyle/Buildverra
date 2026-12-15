@@ -1,0 +1,5 @@
+# Safe in-app update handoff (0.13)
+
+One click when all runners are offline: validate the selected local MSI and manifest, request guarded daemon shutdown, launch a Windows PowerShell helper, close the desktop, wait for both processes to exit, recheck SHA-256, install using Windows Installer passive UI with no forced reboot, then reopen Buildverra on success. Windows UAC and security policy are not bypassed. Failures are shown without retry.
+
+Safety limit: a connected self-hosted runner can receive a job between idle detection and stop. Current runner stop kills the worker, so this version deliberately requires all runners offline and checks tracked processes before shutdown. No pretend pause/resume, no automatic stop of online runners. A future real drain mechanism must be verified before automatic idle shutdown or resuming runner availability can be enabled. Existing caches and settings are left untouched. Windows handoff must be acceptance-tested; no claim of an installed or validated MSI yet.

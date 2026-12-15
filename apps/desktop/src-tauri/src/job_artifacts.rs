@@ -37,7 +37,7 @@ fn plain_file(folder: &Path, name: &str) -> Result<PathBuf, String> {
     if resolved.parent() != Some(folder) { return Err("Archive file path is invalid".into()); }
     Ok(resolved)
 }
-fn verify(folder: &Path, package: &Path, filename: &str) -> Result<(), String> {
+fn verify(folder: &Path, package: &Path, filename: &str) -> Result<String, String> {
     let manifest = plain_file(folder, "SHA256SUMS.txt")?;
     if std::fs::metadata(&manifest).map_err(|e| e.to_string())?.len() > 1024 * 1024 {
         return Err("Checksum manifest too large".into());
@@ -62,7 +62,7 @@ fn verify(folder: &Path, package: &Path, filename: &str) -> Result<(), String> {
     if !format!("{:x}", digest.finalize()).eq_ignore_ascii_case(expected) {
         return Err("SHA-256 mismatch; installer was not started".into());
     }
-    Ok(())
+    Ok(expected.to_ascii_lowercase())
 }
 #[tauri::command]
 pub fn open_job_artifact_folder(app: tauri::AppHandle, run: u64, attempt: u64, filename: String) -> Result<(), String> {
@@ -71,22 +71,74 @@ pub fn open_job_artifact_folder(app: tauri::AppHandle, run: u64, attempt: u64, f
 }
 #[tauri::command]
 pub async fn install_job_msi(app: tauri::AppHandle, state: tauri::State<'_, crate::AppState>, run: u64, attempt: u64, filename: String) -> Result<(), String> {
-    if self_build_version(&filename).is_none() {
-        return Err("This artifact is not a supported Windows installer".into());
+    #[cfg(not(windows))]
+    { let _ = (app, state, run, attempt, filename); return Err("Windows installer only".into()); }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        static INSTALL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _guard = INSTALL.try_lock().map_err(|_| "Update already in progress".to_string())?;
+        if self_build_version(&filename).is_none() {
+            return Err("This artifact is not a supported Windows installer".into());
+        }
+        let client = state.client.lock().await.clone_connection();
+        let runners = client.list_runners().await?;
+        if runners.iter().any(|r| r.state != "offline" || r.pid.is_some() || r.current_job.is_some()) {
+            return Err("Finish active jobs and stop all runners first. No job was cancelled.".into());
+        }
+        let (package, expected) = tauri::async_runtime::spawn_blocking(move || {
+            let (folder, package) = archive_location(run, attempt, &filename)?;
+            let expected = verify(&folder, &package, &filename)?;
+            Ok::<_, String>((package, expected))
+        }).await.map_err(|e| e.to_string())??;
+        let root = std::env::var_os("SystemRoot").map(PathBuf::from).ok_or("Windows system directory unavailable")?;
+        let ps = root.join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
+        let msi = root.join("System32").join("msiexec.exe");
+        if !ps.is_file() || !msi.is_file() { return Err("Windows Installer or PowerShell is unavailable".into()); }
+        let exe = std::env::current_exe().map_err(|e|e.to_string())?;
+        // Obtain the daemon PID before shutdown and wait for the real processes
+        // in a separate helper. No policy bypass, forced kill or machine reboot.
+        let body = client.request("POST","/daemon/update-shutdown",None).await?;
+        let response: serde_json::Value = serde_json::from_str(&body).map_err(|e|e.to_string())?;
+        let daemon_pid = response["pid"].as_u64().filter(|v| *v > 0 && *v <= u32::MAX as u64).ok_or("Update shutdown returned no PID")?;
+        let package_string = package.to_string_lossy();
+        let package_path = package_string.strip_prefix(r"\\?\").unwrap_or(&package_string);
+        // Fixed script; all variable paths are passed as process environment data,
+        // never interpolated into executable PowerShell source.
+        let script = r#"
+$ErrorActionPreference = 'Stop'
+try {
+    foreach ($processId in @([int]$env:BV_UPDATE_APP_PID,[int]$env:BV_UPDATE_DAEMON_PID)) {
+        $p = Get-Process -Id $processId -ErrorAction SilentlyContinue
+        if ($null -ne $p -and -not $p.WaitForExit(30000)) { throw 'Buildverra did not exit; installer not started.' }
     }
-    let client = state.client.lock().await.clone_connection();
-    let runners = client.list_runners().await?;
-    if runners.iter().any(|r| !matches!(r.state.as_str(), "offline" | "online")) {
-        return Err("A runner is active or transitioning. Finish the job before installing.".into());
+    if ((Get-FileHash -LiteralPath $env:BV_UPDATE_PACKAGE -Algorithm SHA256).Hash -ne $env:BV_UPDATE_HASH) {
+        throw 'Package checksum changed; installer not started.'
     }
-    let package = tauri::async_runtime::spawn_blocking(move || {
-        let (folder, package) = archive_location(run, attempt, &filename)?;
-        verify(&folder, &package, &filename)?;
-        Ok::<_, String>(package)
-    }).await.map_err(|e| e.to_string())??;
-    // Do not stop or kill jobs, bypass Windows security, or silently install.
-    // Open the regular Windows Installer wizard after explicit user action.
-    app.opener().open_path(package.to_string_lossy().into_owned(), None::<&str>).map_err(|e| e.to_string())
+    $args = @('/i', ('"' + $env:BV_UPDATE_PACKAGE + '"'), '/passive', '/norestart')
+    $result = Start-Process -FilePath $env:BV_UPDATE_MSIEXEC -ArgumentList $args -Wait -PassThru
+    if ($result.ExitCode -eq 0) { Start-Process -FilePath $env:BV_UPDATE_EXE }
+    elseif ($result.ExitCode -eq 3010) { throw 'Update installed; a Windows restart is required. No restart was forced.' }
+    else { throw ('Windows Installer exit code: ' + $result.ExitCode + '. No automatic retry.') }
+} catch {
+    Add-Type -AssemblyName System.Windows.Forms
+    [void][System.Windows.Forms.MessageBox]::Show($_.Exception.Message,'Buildverra update')
+    exit 1
+}
+"#;
+        std::process::Command::new(ps)
+            .args(["-NoLogo","-NoProfile","-NonInteractive","-Command",script])
+            .env("BV_UPDATE_APP_PID",std::process::id().to_string())
+            .env("BV_UPDATE_DAEMON_PID",daemon_pid.to_string())
+            .env("BV_UPDATE_PACKAGE",package_path)
+            .env("BV_UPDATE_HASH",expected)
+            .env("BV_UPDATE_MSIEXEC",msi)
+            .env("BV_UPDATE_EXE",exe)
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .spawn().map_err(|e|format!("Could not start update helper: {e}. Reopen Buildverra to restart the daemon."))?;
+        app.exit(0);
+        Ok(())
+    }
 }
 
 #[cfg(test)]

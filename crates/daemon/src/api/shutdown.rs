@@ -67,6 +67,26 @@ pub async fn shutdown_daemon(
     ))
 }
 
+/// Separate fail-closed endpoint for updates. Never call the normal shutdown
+/// path, which deliberately stops active jobs.
+pub async fn shutdown_for_update(
+    State(state): State<AppState>,
+) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, Json<serde_json::Value>)> {
+    if crate::platform::service::is_daemon_installed() {
+        return Err((StatusCode::CONFLICT, Json(json!({"error":"Managed daemon service must be stopped before updating"}))));
+    }
+    state.runner_manager.begin_update_shutdown().await
+        .map_err(|e| (StatusCode::CONFLICT, Json(json!({"error":e.to_string()}))))?;
+    let pid = std::process::id();
+    tracing::info!("Safe update shutdown accepted; all runners offline");
+    #[cfg(not(test))]
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(750)).await;
+        std::process::exit(0);
+    });
+    Ok((StatusCode::ACCEPTED, Json(json!({"pid":pid}))))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

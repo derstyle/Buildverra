@@ -358,6 +358,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
             Copy-Item 'src-tauri/icons/128x128.png' $_.FullName -Force
         }
         Write-Host 'Build phase: prepare verified hardware sensor provider'
+    & (Join-Path $root 'scripts/test-thermal-csv.ps1')
     & (Join-Path $root 'scripts/prepare-thermal-provider.ps1')
     $config = Get-Content -Raw 'src-tauri/tauri.conf.json' | ConvertFrom-Json
     $config.bundle.resources += 'resources/thermal/'

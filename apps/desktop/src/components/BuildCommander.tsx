@@ -7,7 +7,7 @@ import { isLabQueueRunner } from "./PendingLabJobs";
 
 type Run = { id: number; status: string; conclusion: string | null; created_at: string; run_started_at: string | null; updated_at: string; run_attempt: number };
 
-export function BuildCommander({ runner, runners, authenticated }: { runner: RunnerInfo; runners: RunnerInfo[]; authenticated: boolean }) {
+export function BuildCommander({ runner, runners, authenticated, onTools }: { runner: RunnerInfo; runners: RunnerInfo[]; authenticated: boolean; onTools?: () => void }) {
   const [runs, setRuns] = useState<Run[]>([]);
   const [target, setTarget] = useState("");
   const [targets, setTargets] = useState<string[]>([]);
@@ -82,6 +82,7 @@ export function BuildCommander({ runner, runners, authenticated }: { runner: Run
     <strong style={{fontSize:13}}>Build Commander</strong>
     <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap",marginTop:6}}>
       <span className="text-muted" style={{fontSize:12,flex:1}}>{isLabQueueRunner(runner)?"Multiple matching Lab runners: exact routing not configured.":"Direct dispatch not configured for this repository."}</span>
+      {onTools&&<button className="btn btn-secondary" onClick={onTools}>Build tools</button>}
       <button className="btn btn-secondary" onClick={()=>import("@tauri-apps/plugin-shell").then(({open})=>open(`https://github.com/${runner.config.repo_owner}/${runner.config.repo_name}/actions`)).catch(e=>setError(String(e)))}>Workflows</button>
     </div>{error && <p role="alert">{error}</p>}
   </section>;
@@ -105,7 +106,7 @@ export function BuildCommander({ runner, runners, authenticated }: { runner: Run
     {statusError && <p role="alert" style={{color:"var(--accent-yellow)"}}>GitHub status unavailable: {statusError}</p>}
     {pending && Date.now()-pending.since>90000 && <p className="text-muted">Request accepted but not yet visible. Check GitHub before retrying.</p>}
       <details style={{marginTop:4,fontSize:12}}><summary style={{cursor:"pointer"}}>Details</summary>
-        <button className="btn btn-secondary" onClick={()=>void refresh()}>Refresh build catalog</button>
+        <button className="btn btn-secondary" onClick={()=>void refresh()}>Refresh build catalog</button> {onTools&&<button className="btn btn-secondary" onClick={onTools}>Build tools</button>}
         <p className="text-muted">Starts this Lab runner if stopped. Jobs run with this Windows user’s permissions.</p>
         <p className="text-muted">GitHub queue: {queueSeconds===null?"—":queueSeconds+" s (approx.)"} · Run: {runSeconds===null?"—":runSeconds+" s (approx.)"}</p>
         {displayed && <p>Run {displayed.id} · attempt {displayed.run_attempt} · {displayed.status}</p>}

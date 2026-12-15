@@ -154,8 +154,10 @@ export function Dashboard() {
         <StatsCard label="Avg runner CPU (host %)" value={`${avgCpu.toFixed(1)}%`} color="var(--accent-blue)" />
       </div>
 
-      <ResourceMonitor metrics={metrics} />
-      <ThermalPanel />
+      <div style={{display:"flex",gap:12,flexWrap:"wrap",alignItems:"stretch",marginBottom:16}}>
+        <div style={{flex:"2 1 420px",minWidth:0}}><ResourceMonitor metrics={metrics} /></div>
+        <div style={{flex:"1 1 300px",minWidth:0}}><ThermalPanel /></div>
+      </div>
 
       <RunnerTable
         runners={filtered}

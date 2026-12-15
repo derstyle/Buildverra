@@ -1,4 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
+import { useOutletContext } from "react-router-dom";
+import type { RunnersContextType } from "../hooks/useRunners";
+import { BuildCommander } from "../components/BuildCommander";
 import { EnvironmentManager } from "../components/EnvironmentManager";
 import { useAuth } from "../hooks/useAuth";
 import { api } from "../api/commands";
@@ -14,6 +17,7 @@ type DeviceFlowState =
 
 export function Settings() {
   const { auth, loading, loginWithToken, logout, refresh } = useAuth();
+  const runnerContext = useOutletContext<RunnersContextType | null>();
 
   // Device flow state
   const [deviceFlow, setDeviceFlow] = useState<DeviceFlowState>({ stage: "idle" });
@@ -175,6 +179,8 @@ export function Settings() {
         <summary style={{ cursor: "pointer", fontWeight: 600, marginBottom: 12 }}>Build environments · advanced settings</summary>
         <EnvironmentManager />
       </details>
+
+      <BuildCommander runners={runnerContext?.runners ?? []} authenticated={auth.authenticated} />
 
       {/* Auth section */}
       <section style={{ marginBottom: 32 }}>

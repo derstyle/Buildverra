@@ -708,11 +708,11 @@ export function RunnerDetail() {
                 </a>
               )}
             </div>
-            {!current_job && runner.last_completed_job && <JobArtifactActions files={localJobArtifacts} runUrl={runner.last_completed_job.run_url} succeeded={runner.last_completed_job.succeeded} jobName={runner.last_completed_job.job_name} allowInstall={runners.every(r=>r.state==="offline")}/>}
+            {!current_job && runner.last_completed_job && <JobArtifactActions hideInstalled files={localJobArtifacts} runUrl={runner.last_completed_job.run_url} succeeded={runner.last_completed_job.succeeded} jobName={runner.last_completed_job.job_name} allowInstall={runners.every(r=>r.state==="offline")}/>}
           </div>
         </div>
 
-        {runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
+        {runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={"queue-"+config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
 
         <div className="card" style={{padding:"10px 14px",flex:"none"}}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
@@ -1340,7 +1340,7 @@ export function RunnerDetail() {
             )}
           </div>
         )}
-        {isLabQueueRunner(runner) && <PackageArchive key={config.id} files={localJobArtifacts} allowInstall={runners.every(r=>r.state==="offline")}/>}
+        {isLabQueueRunner(runner) && <PackageArchive key={"archive-"+config.id} files={localJobArtifacts} allowInstall={runners.every(r=>r.state==="offline")}/>}
       </div>
 
       {confirmDelete && (

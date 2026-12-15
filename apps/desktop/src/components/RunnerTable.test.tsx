@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { RunnerTable } from "./RunnerTable";
 import { makeRunner } from "../test/factories";
@@ -27,14 +27,14 @@ function renderTable(props: Partial<Parameters<typeof RunnerTable>[0]> = {}) {
   );
 }
 
-describe("RunnerTable", () => {
+describe.each(["list", "cards"] as const)("RunnerTable (%s)", (layout) => {
   it("shows empty state when no runners", () => {
-    renderTable({ runners: [] });
+    renderTable({ layout, runners: [] });
     expect(screen.getByText("No runners yet.")).toBeInTheDocument();
   });
 
   it("renders a solo runner row with name and status", () => {
-    renderTable({
+    renderTable({ layout,
       runners: [makeRunner({ name: "my-runner", state: "online" })],
     });
     expect(screen.getByText("my-runner")).toBeInTheDocument();
@@ -42,17 +42,18 @@ describe("RunnerTable", () => {
   });
 
   it("renders multiple solo runners sorted by name", () => {
-    renderTable({
+    renderTable({ layout,
       runners: [makeRunner({ name: "z-runner" }), makeRunner({ name: "a-runner" })],
     });
-    const names = screen.getAllByText(/runner/).map((el) => el.textContent);
-    expect(names.indexOf("a-runner")).toBeLessThan(names.indexOf("z-runner"));
+    const a = screen.getByRole("button", { name: "a-runner" });
+    const z = screen.getByRole("button", { name: "z-runner" });
+    expect(a.compareDocumentPosition(z) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("groups runners with group_id by name prefix and repo", () => {
     const runners = [
       makeRunner({
-        name: "batch-1",
+        name: `batch-${layout}-1`,
         config: {
           id: "b1",
           name: "batch-1",
@@ -65,7 +66,7 @@ describe("RunnerTable", () => {
         },
       }),
       makeRunner({
-        name: "batch-2",
+        name: `batch-${layout}-2`,
         config: {
           id: "b2",
           name: "batch-2",
@@ -78,12 +79,12 @@ describe("RunnerTable", () => {
         },
       }),
     ];
-    renderTable({ runners });
+    renderTable({ layout, runners });
     // Group header shows prefix and count
-    expect(screen.getByText("batch")).toBeInTheDocument();
+    expect(screen.getByText(`batch-${layout}`)).toBeInTheDocument();
     expect(screen.getByText("(2)")).toBeInTheDocument();
     // Individual runners hidden by default (group collapsed)
-    expect(screen.queryByText("batch-1")).not.toBeInTheDocument();
+    expect(screen.queryByText(`batch-${layout}-1`)).not.toBeInTheDocument();
   });
 
   it("expands group on click to show individual runners", () => {
@@ -115,15 +116,15 @@ describe("RunnerTable", () => {
         },
       }),
     ];
-    renderTable({ runners });
+    renderTable({ layout, runners });
     // Click the group row to expand
-    fireEvent.click(screen.getByText("batch"));
-    expect(screen.getByText("batch-1")).toBeInTheDocument();
-    expect(screen.getByText("batch-2")).toBeInTheDocument();
+    fireEvent.click(screen.getByText(`batch-${layout}`));
+    expect(screen.getByText(`batch-${layout}-1`)).toBeInTheDocument();
+    expect(screen.getByText(`batch-${layout}-2`)).toBeInTheDocument();
   });
 
   it("hides actions in readOnly mode", () => {
-    renderTable({
+    renderTable({ layout,
       runners: [makeRunner({ name: "r1", state: "offline" })],
       readOnly: true,
     });
@@ -133,7 +134,7 @@ describe("RunnerTable", () => {
   });
 
   it("shows service badge for service mode runners", () => {
-    renderTable({
+    renderTable({ layout,
       runners: [
         makeRunner({
           name: "svc-runner",
@@ -153,11 +154,32 @@ describe("RunnerTable", () => {
   });
 
   it("applies loading state for pending actions", () => {
-    const { container } = renderTable({
+    const { container } = renderTable({ layout,
       runners: [makeRunner({ name: "r1" })],
       pendingActions: new Set(["r1"]),
     });
-    const row = container.querySelector(".runner-row");
+    const row = container.querySelector(layout === "cards" ? ".runner-card" : ".runner-row");
     expect(row).toHaveStyle({ opacity: "0.6" });
+    expect(screen.getByRole("button", { name: "r1" })).toBeDisabled();
+    expect(screen.getByTitle("Stop")).toBeDisabled();
+  });
+});
+
+describe("Runner cards", () => {
+  it("shows actual per-runner CPU and RAM and invokes the correct action", () => {
+    const onStart = vi.fn();
+    renderTable({ layout: "cards", runners: [makeRunner({name:"first",state:"offline"}),makeRunner({name:"second",state:"offline"})], metrics:new Map([["second",12.5]]), memory:new Map([["second",2147483648]]), onStart });
+    const card = within(screen.getByRole("article",{name:"second"}));
+    expect(card.getByText("12.5%")).toBeInTheDocument();
+    expect(card.getByText("2.0 GB")).toBeInTheDocument();
+    fireEvent.click(card.getByTitle("Start"));
+    expect(onStart).toHaveBeenCalledWith("second");
+  });
+  it("keeps stale metrics and actions out of the live card",()=>{
+    renderTable({layout:"cards",stale:true,runners:[makeRunner({name:"stale-runner",state:"busy",current_job:"build"})],metrics:new Map([["stale-runner",42]])});
+    expect(screen.getByText("Last known: busy")).toBeInTheDocument();
+    expect(screen.getByText("LAST KNOWN")).toBeInTheDocument();
+    expect(screen.queryByText("42.0%")).not.toBeInTheDocument();
+    expect(screen.queryByTitle("Stop")).not.toBeInTheDocument();
   });
 });

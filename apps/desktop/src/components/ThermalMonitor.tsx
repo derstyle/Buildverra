@@ -66,6 +66,9 @@ const AudioContextState=createContext<{audioEnabled:boolean;enableAudio:()=>void
 export function ThermalPanel({compact=false}:{compact?:boolean}) {
   const {sensors,error,sampledAt}=useContext(Context);
   const {audioEnabled,enableAudio}=useContext(AudioContextState);
+  const [setupState,setSetupState]=useState("");
+  const [setupBusy,setSetupBusy]=useState(false);
+  async function setup(){setSetupBusy(true);setSetupState("");try{setSetupState(await invoke<string>("start_thermal_provider"));}catch(e){setSetupState(String(e));}finally{setSetupBusy(false);}}
   const hot=sensors.some(s=>s.celsius>=limits[s.kind]);
   const values=kinds.map(kind=>({kind,value:thermalPeak(sensors,kind)}));
   const color=(kind:Kind,value:number|null)=>value===null?"var(--text-secondary)":value>=limits[kind]?"var(--accent-red)":"var(--accent-green)";
@@ -74,8 +77,9 @@ export function ThermalPanel({compact=false}:{compact?:boolean}) {
     <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}><strong>Hardware temperatures · local host</strong><button className="btn btn-secondary" onClick={()=>void enableAudio()}>{audioEnabled?"Test warning sound":"Enable warning sound"}</button></div>
     <div style={{display:"flex",gap:14,flexWrap:"wrap",margin:"8px 0"}}>{values.map(({kind,value})=><div key={kind} style={{minWidth:65}}><div className="text-muted">{kind}</div><strong style={{fontSize:19,color:color(kind,value)}}>{value===null?"—":Math.round(value)+" °C"}</strong></div>)}</div>
     {hot&&<div role="alert" style={{color:"var(--accent-red)",fontWeight:600}}>THERMAL WARNING · check cooling. Builds continue.</div>}
-    {sampledAt!==null && values.some(v=>v.value===null) && <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",fontSize:12,marginBottom:8}}><span className="text-muted">Sensors missing</span><button className="btn btn-secondary" onClick={()=>void import("@tauri-apps/plugin-shell").then(({open})=>open("https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases")).catch(()=>{})}>Setup ↗</button></div>}
-    <details><summary>Sensor details</summary>{sensors.map((s,i)=><div key={i} style={{fontSize:12}}>{s.kind} · {s.name} · {s.celsius.toFixed(1)} °C · {s.source}</div>)}<p className="text-muted">Indicative warning levels: CPU 90 °C, GPU 85 °C, drive 60 °C; device limits may differ. Sound after two hot samples, at most every two minutes. No automatic stopping. CPU/GPU require an existing LibreHardwareMonitor or OpenHardwareMonitor WMI provider; Windows storage counters may provide drive data. No automatic driver installation.</p></details>
+    {sampledAt!==null && values.some(v=>v.value===null) && <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",fontSize:12,marginBottom:8}}><span className="text-muted">Sensors missing</span><button className="btn btn-secondary" disabled={setupBusy} onClick={()=>void setup()}>{setupBusy?"Starting…":"Start sensors"}</button></div>}
+    {setupState && values.some(v=>v.value===null) && <div role="status" className="text-muted" style={{fontSize:12}}>{setupState}</div>}
+    <details><summary>Sensor details</summary>{sensors.map((s,i)=><div key={i} style={{fontSize:12}}>{s.kind} · {s.name} · {s.celsius.toFixed(1)} °C · {s.source}</div>)}<p className="text-muted">Indicative warning levels: CPU 90 °C, GPU 85 °C, drive 60 °C; device limits may differ. Sound after two hot samples, at most every two minutes. No automatic stopping. LibreHardwareMonitor 0.9.6 is included in Windows MSI builds. Start sensors once if no provider is running. Existing WMI providers are reused. Some hardware needs the upstream driver and Windows approval. No automatic driver installation.</p></details>
     <div className="text-muted" style={{fontSize:12,marginTop:8}}>{error?"Sensor query unavailable: "+error:sampledAt?"Last sample "+new Date(sampledAt).toLocaleTimeString():"Waiting for sensors"}{!sensors.length&&" · No supported readings"}</div>
   </section>;
 }

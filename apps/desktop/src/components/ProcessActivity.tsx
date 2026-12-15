@@ -17,9 +17,39 @@ export function elapsedClock(startedAt: string | null | undefined, now: number):
   return (hours ? String(hours).padStart(2,"0")+":" : "")+String(minutes).padStart(2,"0")+":"+ss;
 }
 
+type TimerMode = "digital" | "analog" | "hybrid";
+const timerModeKey="bv-timer-mode";
+function readMode():TimerMode {
+  try { const v=localStorage.getItem(timerModeKey); return v==="analog"||v==="hybrid"?v:"digital"; } catch { return "digital"; }
+}
+function useTimerMode(){
+  const [mode,setMode]=useState<TimerMode>(readMode);
+  useEffect(()=>{const refresh=()=>setMode(readMode());window.addEventListener("bv-timer-mode",refresh);return()=>window.removeEventListener("bv-timer-mode",refresh);},[]);
+  return mode;
+}
+export function TimerModeControl(){
+  const mode=useTimerMode();
+  return <label style={{display:"inline-flex",alignItems:"center",gap:5,fontSize:12,whiteSpace:"nowrap"}}><span className="text-muted">Timer</span><select aria-label="Build timer display" value={mode} onChange={e=>{try{localStorage.setItem(timerModeKey,e.target.value);window.dispatchEvent(new Event("bv-timer-mode"));}catch{/* Keep current mode if storage is unavailable. */}}}><option value="digital">Digital</option><option value="analog">Analog</option><option value="hybrid">Hybrid</option></select></label>;
+}
+export function elapsedDial(startedAt:string|null|undefined,now:number):{minute:number;second:number}|null{
+  const start=startedAt?Date.parse(startedAt):NaN;
+  if(!Number.isFinite(start)||!Number.isFinite(now))return null;
+  const seconds=Math.max(0,Math.floor((now-start)/1000));
+  return {minute:(seconds%3600)/10,second:(seconds%60)*6};
+}
+function Stopwatch({dial,size}:{dial:{minute:number;second:number};size:number}){
+  return <svg viewBox="0 0 64 68" width={size} height={size+3} aria-hidden="true" style={{flexShrink:0}}>
+    <rect x="28" y="1" width="8" height="5" rx="1" fill="currentColor"/><circle cx="32" cy="36" r="28" fill="none" stroke="currentColor" opacity=".65" strokeWidth="1.5"/>
+    {Array.from({length:12},(_,i)=><line key={i} x1="32" y1="10" x2="32" y2={i%3===0?16:13} transform={"rotate("+i*30+" 32 36)"} stroke="currentColor" strokeWidth={i%3===0?1.8:1}/>)}
+    <path d="M32 36 V20" transform={"rotate("+dial.minute+" 32 36)"} stroke="currentColor" strokeWidth="3" strokeLinecap="round"/>
+    <path d="M32 41 V12" transform={"rotate("+dial.second+" 32 36)"} stroke="var(--accent-blue)" strokeWidth="1.5" strokeLinecap="round"/><circle cx="32" cy="36" r="2.5" fill="currentColor"/>
+  </svg>;
+}
+
 export function ProcessActivity({jobStartedAt, currentStep, compact=false, stale=false}:{
   jobStartedAt?: string | null; currentStep?: string | null; compact?: boolean; stale?: boolean;
 }) {
+  const mode=useTimerMode();
   const [now,setNow]=useState(Date.now);
   useEffect(()=>{
     if(stale)return;
@@ -27,6 +57,7 @@ export function ProcessActivity({jobStartedAt, currentStep, compact=false, stale
     return ()=>window.clearInterval(timer);
   },[stale]);
   const clock=stale?"—":elapsedClock(jobStartedAt,now);
+  const dial=stale?null:elapsedDial(jobStartedAt,now);
   return <div style={{minWidth:0,minHeight:compact?0:44}}>
     <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}>
     <div role="status" aria-label={stale?"Last known build state, connection unavailable":"Build active, completion unknown"} style={{display:"flex",alignItems:"center",gap:compact?4:6,color:stale?"var(--text-secondary)":"var(--accent-blue)",minHeight:18,flexWrap:"wrap"}}>
@@ -36,7 +67,7 @@ export function ProcessActivity({jobStartedAt, currentStep, compact=false, stale
     </div>
     <div style={{display:"flex",alignItems:compact?"center":"flex-end",flexDirection:compact?"row":"column",gap:compact?5:1,flexShrink:0,marginLeft:compact?0:"auto"}} title="Elapsed build time, not an estimate of remaining time">
       <span className="text-muted" style={{fontSize:compact?10:11,letterSpacing:.5}}>BUILD TIME</span>
-      <span role="timer" aria-live="off" aria-label="Elapsed build time" style={{fontSize:compact?17:28,fontWeight:700,lineHeight:1.15,fontVariantNumeric:"tabular-nums",color:stale?"var(--text-secondary)":"var(--text-primary)",whiteSpace:"nowrap"}}>{clock}</span>
+      <span style={{display:"inline-flex",alignItems:"center",gap:7,color:"var(--text-primary)"}}>{mode!=="digital"&&dial&&<Stopwatch dial={dial} size={compact?29:mode==="analog"?54:40}/>}<span role="timer" aria-live="off" aria-label="Elapsed build time" style={{fontSize:compact?17:mode==="analog"?21:28,fontWeight:700,lineHeight:1.15,fontVariantNumeric:"tabular-nums",color:stale?"var(--text-secondary)":"var(--text-primary)",whiteSpace:"nowrap"}}>{clock}</span></span>
     </div>
     </div>
     {!compact&&<div className="text-muted" style={{fontSize:11,marginTop:6,display:"flex",gap:8,justifyContent:"space-between"}}><span title={currentStep||undefined} style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{stale?"Build status unavailable":currentStep||"Build active · waiting for step details"}</span></div>}

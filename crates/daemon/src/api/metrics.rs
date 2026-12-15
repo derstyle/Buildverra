@@ -4,10 +4,12 @@ use crate::metrics::RunnerMetrics;
 use crate::runner::docker;
 use crate::server::AppState;
 
+// Multiple windows can poll metrics simultaneously. Keep the CPU baselines in one order.
+static METRICS_REQUEST: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 pub async fn get_metrics(State(state): State<AppState>) -> Json<serde_json::Value> {
-    let system = state.metrics.system_snapshot();
+    let _guard = METRICS_REQUEST.lock().await;
     let runners = state.runner_manager.list().await;
-    // Refresh process list once so all runners read from the same snapshot
+    let system = state.metrics.system_snapshot();
     state.metrics.refresh_processes();
     let mut runner_metrics: Vec<RunnerMetrics> = runners
         .iter()

@@ -33,13 +33,8 @@ function formatBytes(bytes: number): string {
 }
 
 function formatTime(timestamp: string): string {
-  const match = timestamp.match(/T(\d{2}):(\d{2}):(\d{2})/);
-  if (match) return `${match[1]}:${match[2]}:${match[3]}`;
-  try {
-    return new Date(timestamp).toLocaleTimeString("en-US", { hour12: false });
-  } catch {
-    return timestamp;
-  }
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? timestamp : date.toLocaleTimeString(undefined, { hour12: false, hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
 function shortenTarget(target: string): string {

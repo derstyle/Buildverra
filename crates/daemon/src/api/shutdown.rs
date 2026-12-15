@@ -67,8 +67,8 @@ pub async fn shutdown_daemon(
     ))
 }
 
-/// Separate fail-closed endpoint for updates. Never call the normal shutdown
-/// path, which deliberately stops active jobs.
+/// Separate fail-closed endpoint for updates. Only confirmed idle app runners
+/// can be stopped; never use the normal shutdown path for an update.
 pub async fn shutdown_for_update(
     State(state): State<AppState>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, Json<serde_json::Value>)> {

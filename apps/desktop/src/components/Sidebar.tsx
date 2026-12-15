@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { getVersion } from "@tauri-apps/api/app";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import type { RunnerInfo } from "../api/types";
@@ -83,6 +85,8 @@ const navItems = [
 export function Sidebar({ collapsed, runners }: { collapsed: boolean; runners: RunnerInfo[] }) {
   const { auth } = useAuth();
   const navigate = useNavigate();
+  const [version,setVersion]=useState<string|null>(null);
+  useEffect(()=>{let active=true;getVersion().then(v=>{if(active)setVersion(v);}).catch(()=>{});return()=>{active=false;};},[]);
 
   return (
     <nav className={`sidebar ${collapsed ? "sidebar-collapsed" : ""}`}>
@@ -143,6 +147,7 @@ export function Sidebar({ collapsed, runners }: { collapsed: boolean; runners: R
             </button>
           </div>
         )}
+        <div title={version?"Installed desktop version "+version:"Installed version unavailable"} aria-label={version?"Installed desktop version "+version:"Installed version unavailable"} style={{fontSize:11,color:"var(--text-secondary)",fontVariantNumeric:"tabular-nums",textAlign:collapsed?"center":"left",padding:collapsed?"4px 0":"4px 12px 0",overflowWrap:"anywhere"}}>{version?"v"+version:"v —"}</div>
       </div>
     </nav>
   );

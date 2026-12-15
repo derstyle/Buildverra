@@ -1402,21 +1402,98 @@ impl RunnerManager {
         Ok(runner.clone())
     }
 
-    /// Safe update shutdown never stops or kills a runner. Gate starts while
-    /// checking the same state lock used by normal runner transitions.
+    /// One-click local update: reserve the manager against new local starts,
+    /// verify remote and local idle state, then stop only known idle App runners.
+    /// A remote assignment can still race a snapshot; do not claim atomic GitHub drain.
     pub async fn begin_update_shutdown(&self) -> Result<()> {
-        let runners = self.runners.write().await;
-        if self.update_shutdown.load(std::sync::atomic::Ordering::SeqCst) {
-            bail!("Update shutdown is already in progress");
-        }
-        if runners.values().any(|r| r.state != RunnerState::Offline || r.pid.is_some() || r.container_id.is_some() || r.current_job.is_some()) {
-            bail!("Finish active jobs and stop all runners before updating; no runner was stopped");
-        }
-        if !self.processes.read().await.is_empty() {
-            bail!("Runner process is still exiting; try again once it is stopped");
-        }
-        self.update_shutdown.store(true, std::sync::atomic::Ordering::SeqCst);
-        Ok(())
+        let idle = {
+            let runners = self.runners.write().await;
+            if self.update_shutdown.load(std::sync::atomic::Ordering::SeqCst) {
+                bail!("Update shutdown is already in progress");
+            }
+            if runners.values().any(|r| r.current_job.is_some() || r.container_id.is_some() ||
+                !(r.state == RunnerState::Offline && r.pid.is_none() ||
+                  r.state == RunnerState::Online && r.config.mode == RunnerMode::App && r.pid.is_some())) {
+                bail!("Finish active jobs or stop unsupported runner types before updating; no runner was stopped");
+            }
+            let idle: Vec<_> = runners.values().filter(|r| r.state == RunnerState::Online).cloned().collect();
+            let processes = self.processes.read().await;
+            if processes.len() != idle.len() || idle.iter().any(|r| !processes.contains_key(&r.config.id)) {
+                bail!("Runner process state is uncertain; no runner was stopped");
+            }
+            self.update_shutdown.store(true, std::sync::atomic::Ordering::SeqCst);
+            idle
+        };
+        let outcome: Result<()> = async {
+            if !idle.is_empty() {
+                let gh = GitHubClient::new(self.auth_token.read().await.clone())?;
+                // Check all candidates before stopping any. A failed API request fails closed.
+                for r in &idle {
+                    if !tokio::time::timeout(std::time::Duration::from_secs(8),
+                        gh.runner_idle_for_update(&r.config.repo_owner, &r.config.repo_name, &r.config.name)).await?? {
+                        bail!("GitHub cannot confirm runner {} is idle; update not started", r.config.name);
+                    }
+                }
+                for r in &idle {
+                    // Recheck the remote status immediately before the local stop.
+                    if !tokio::time::timeout(std::time::Duration::from_secs(8),
+                        gh.runner_idle_for_update(&r.config.repo_owner, &r.config.repo_name, &r.config.name)).await?? {
+                        bail!("Runner {} is no longer confirmed idle; update stopped", r.config.name);
+                    }
+                    // Detect a worker already spawned but not yet reflected in runner stdout.
+                    let pid = r.pid.ok_or_else(|| anyhow::anyhow!("Missing runner PID"))?;
+                    let no_worker = tokio::task::spawn_blocking(move || {
+                        let sys = sysinfo::System::new_all();
+                        let root = sysinfo::Pid::from_u32(pid);
+                        if sys.process(root).is_none() { return false; }
+                        for (p, proc) in sys.processes() {
+                            if !proc.name().to_string_lossy().to_ascii_lowercase().starts_with("runner.worker") { continue; }
+                            let mut current = Some(*p);
+                            let mut seen = std::collections::HashSet::new();
+                            while let Some(id) = current {
+                                if id == root { return false; }
+                                if !seen.insert(id) { return false; }
+                                current = sys.process(id).and_then(|p| p.parent());
+                            }
+                        }
+                        true
+                    }).await?;
+                    if !no_worker { bail!("Runner {} may have an active worker; update stopped", r.config.name); }
+                    let mut exited = {
+                        let mut runners = self.runners.write().await;
+                        let current = runners.get_mut(&r.config.id).ok_or_else(|| anyhow::anyhow!("Runner disappeared"))?;
+                        if current.state != RunnerState::Online || current.current_job.is_some() || current.pid != r.pid {
+                            bail!("Runner {} changed state; update stopped", r.config.name);
+                        }
+                        let handle = self.processes.read().await.get(&r.config.id).cloned()
+                            .ok_or_else(|| anyhow::anyhow!("Runner process handle unavailable"))?;
+                        current.state = RunnerState::Stopping;
+                        handle.kill_signal.notify_one();
+                        handle.exited
+                    };
+                    self.emit_state_event(&r.config.id, "stopping");
+                    if !matches!(tokio::time::timeout(std::time::Duration::from_secs(20), exited.wait_for(|&v| v)).await, Ok(Ok(_))) {
+                        bail!("Runner {} did not exit; installer not started", r.config.name);
+                    }
+                }
+            }
+            // The monitor removes handles after signalling exit; wait for its cleanup.
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+            loop {
+                let ready = {
+                    let runners = self.runners.read().await;
+                    runners.values().all(|r| r.state == RunnerState::Offline && r.pid.is_none() && r.container_id.is_none() && r.current_job.is_none())
+                        && self.processes.read().await.is_empty()
+                };
+                if ready { break; }
+                if tokio::time::Instant::now() >= deadline { bail!("Runner cleanup not confirmed; installer not started"); }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            self.save_to_disk().await?;
+            Ok(())
+        }.await;
+        if outcome.is_err() { self.update_shutdown.store(false, std::sync::atomic::Ordering::SeqCst); }
+        outcome
     }
 
     pub async fn update_state(&self, id: &str, state: RunnerState) -> Result<()> {

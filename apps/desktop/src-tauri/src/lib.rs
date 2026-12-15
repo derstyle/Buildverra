@@ -177,6 +177,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::health_check,
             thermal::thermal_snapshot,
+            thermal::start_thermal_provider,
             commands::lab_build_status,
             commands::lab_build_dispatch,
             commands::local_artifacts,

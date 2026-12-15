@@ -1,3 +1,4 @@
+import { ThermalProvider } from "./ThermalMonitor";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Outlet, useNavigate } from "react-router-dom";
 import { listen } from "@tauri-apps/api/event";
@@ -150,7 +151,7 @@ export function Layout() {
             </button>
           </div>
         )}
-        <Outlet context={{ ...runnersHook, daemonStarting: starting, handleStartDaemon }} />
+        <ThermalProvider><Outlet context={{ ...runnersHook, daemonStarting: starting, handleStartDaemon }} /></ThermalProvider>
       </main>
     </div>
   );

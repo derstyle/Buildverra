@@ -16,6 +16,7 @@ export function Dashboard() {
   const {
     runners,
     loading,
+    error,
     pendingActions,
     startRunner,
     stopRunner,
@@ -32,11 +33,15 @@ export function Dashboard() {
   const { metrics } = useMetrics();
   const [showWizard, setShowWizard] = useState(false);
   const [filter, setFilter] = useState("");
+  const [layout,setLayout]=useState<"cards"|"list">(()=>{try{return localStorage.getItem("bv-runner-layout")==="list"?"list":"cards";}catch{return "cards";}});
+  function chooseLayout(next:"cards"|"list"){setLayout(next);try{localStorage.setItem("bv-runner-layout",next);}catch{/* preference unavailable */}}
 
   const online = runners.filter((r) => r.state === "online" || r.state === "busy").length;
   const busy = runners.filter((r) => r.state === "busy").length;
 
   const cpuMap = new Map<string, number>();
+  const memoryMap = new Map<string, number>();
+  metrics?.runners.forEach(m=>memoryMap.set(m.runner_id,m.memory_bytes));
   metrics?.runners.forEach((m) => cpuMap.set(m.runner_id, m.cpu_percent));
   const avgCpu =
     metrics && metrics.runners.length > 0
@@ -106,8 +111,9 @@ export function Dashboard() {
     <div className="page">
       <div className="page-header">
         <h1 className="page-title">Runners</h1>
-        <div className="flex items-center gap-8">
-          <input
+        <div className="flex items-center gap-8" style={{flexWrap:"wrap"}}>
+          <div role="group" aria-label="Runner display" style={{display:"inline-flex",gap:3}}><button className="btn btn-secondary" aria-pressed={layout==="cards"} style={{borderColor:layout==="cards"?"var(--accent-blue)":undefined}} onClick={()=>chooseLayout("cards")}>▦ Cards</button><button className="btn btn-secondary" aria-pressed={layout==="list"} style={{borderColor:layout==="list"?"var(--accent-blue)":undefined}} onClick={()=>chooseLayout("list")}>☰ List</button></div>
+          <input aria-label="Filter runners"
             className="input"
             placeholder="Filter runners..."
             value={filter}
@@ -171,9 +177,12 @@ export function Dashboard() {
         onDeleteGroup={deleteGroup}
         onScaleGroup={scaleGroup}
         metrics={cpuMap}
+        memory={memoryMap}
+        layout={layout}
+        stale={!!error}
         forceExpandedGroups={forceExpandedGroups}
         pendingActions={pendingActions}
-        readOnly={!isAuthenticated}
+        readOnly={!isAuthenticated||!!error}
       />
 
       {showWizard && (

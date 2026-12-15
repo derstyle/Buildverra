@@ -15,6 +15,7 @@ export function useRunners() {
   const [error, setError] = useState<string | null>(null);
   const [pendingActions, setPendingActions] = useState<Set<string>>(new Set());
   const initialFetch = useRef(true);
+  const inFlight = useRef(false);
 
   const addPending = (id: string) => setPendingActions((prev) => new Set(prev).add(id));
   const removePending = (id: string) =>
@@ -25,6 +26,8 @@ export function useRunners() {
     });
 
   const refresh = useCallback(async () => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     try {
       const data = await api.listRunners();
       setRunners(data);
@@ -33,6 +36,7 @@ export function useRunners() {
       setError(String(e));
       setRunners([]);
     } finally {
+      inFlight.current = false;
       if (initialFetch.current) {
         initialFetch.current = false;
         setLoading(false);

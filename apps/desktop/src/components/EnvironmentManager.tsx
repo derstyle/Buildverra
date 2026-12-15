@@ -3,15 +3,15 @@ import { invoke } from "@tauri-apps/api/core";
 
 type ToolCheck = { id: string; name: string; paths: string[]; note: string; on_path: boolean };
 const profiles = [
-  { id: "tauri", name: "Rust / Tauri — Buildverra", tools: ["git","rust","cargo","node","npm","python","pwsh","msvc"] },
+  { id: "tauri", name: "Rust / Tauri", tools: ["git","rust","cargo","node","npm","python","pwsh","msvc"] },
   { id: "go", name: "Go / Windows MSI", tools: ["git","go","node","python","pwsh","wix"] },
   { id: "windows", name: "Windows Native — MSI / EXE", tools: ["git","msvc","pwsh"] },
-  { id: "python", name: "Python Desktop — RenderFarm Studio", tools: ["git","python"] },
+  { id: "python", name: "Python Desktop", tools: ["git","python"] },
   { id: "node", name: "Node.js Desktop", tools: ["git","node","npm"] },
-  { id: "unity", name: "Unity — Plasma Path", tools: ["git","unity"] },
+  { id: "unity", name: "Unity", tools: ["git","unity"] },
   { id: "custom", name: "Custom — inventory", tools: [] },
 ];
-export function EnvironmentManager({ scope = "station" }: { scope?: string }) {
+export function EnvironmentManager({ scope = "station", owner, repo }: { scope?: string; owner?: string; repo?: string }) {
   const profileKey = "buildverra.environment.profile." + scope;
   const [profile, setProfile] = useState(() => localStorage.getItem(profileKey) || (scope === "station" ? "tauri" : "custom"));
   const [extra, setExtra] = useState(() => localStorage.getItem("buildverra.environment.dirs") || "");
@@ -21,6 +21,8 @@ export function EnvironmentManager({ scope = "station" }: { scope?: string }) {
   const [checked, setChecked] = useState(false);
   const [settingUp, setSettingUp] = useState(false);
   const [notice, setNotice] = useState("");
+  const [detected, setDetected] = useState("");
+  const [wixVersion, setWixVersion] = useState("");
   async function inspect() {
     setBusy(true); setError(""); setChecked(false);
     try {
@@ -32,18 +34,31 @@ export function EnvironmentManager({ scope = "station" }: { scope?: string }) {
     finally { setBusy(false); }
   }
   useEffect(() => { void inspect(); }, []);
+  useEffect(() => {
+    if (!owner || !repo) return;
+    let active = true;
+    invoke<{profile:string}>("detect_project_profile",{owner,repo}).then(data=>{
+      if (!active) return;
+      if (profiles.some(p=>p.id===data.profile)) {
+        setDetected(data.profile);
+        if (!localStorage.getItem(profileKey) || localStorage.getItem(profileKey)==="custom") setProfile(data.profile);
+      }
+    }).catch(()=>{if(active)setDetected("unavailable");});
+    return ()=>{active=false;};
+  }, [owner,repo,profileKey]);
   const selected = profiles.find(p => p.id === profile) || profiles[0];
   const visible = selected.tools.length ? selected.tools.map(id => tools.find(t => t.id === id)).filter((t): t is ToolCheck => !!t) : tools;
   const found = visible.filter(t => t.paths.length > 0).length;
-  const supported = new Set(["go","git","pwsh"]);
+  const supported = new Set(["go","git","pwsh","wix"]);
   const missing = visible.filter(t => !t.paths.length && supported.has(t.id));
   async function setup() {
     if (busy || settingUp || !missing.length) return;
-    if (!window.confirm("Install missing tools from the official WinGet source: " + missing.map(t=>t.name).join(", ") + "? Existing detected tools will not be upgraded. This accepts the corresponding package/source agreements. Windows may request confirmation. Stop all runners first.")) return;
+    if (missing.some(t=>t.id==="wix") && !/^\d+\.\d+\.\d+$/.test(wixVersion.trim())) { setError("Enter the exact WiX version required by the project, e.g. 5.0.2."); return; }
+    if (!window.confirm("Install missing tools from official WinGet / NuGet sources: " + missing.map(t=>t.name).join(", ") + (missing.some(t=>t.id==="wix")?" (WiX "+wixVersion.trim()+")":"") + "? Existing detected tools will not be upgraded. This accepts the corresponding package/source agreements. Windows may request confirmation. Stop all runners first.")) return;
     setSettingUp(true); setError(""); setNotice("");
     try {
       const dirs = extra.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).slice(0,16);
-      setNotice(await invoke<string>("setup_missing_build_tools", { tools: missing.map(t=>t.id), extraDirs: dirs }));
+      setNotice(await invoke<string>("setup_missing_build_tools", { tools: missing.map(t=>t.id), extraDirs: dirs, wixVersion: wixVersion.trim() || null }));
       await inspect();
     } catch(e) { setError(String(e)); }
     finally { setSettingUp(false); }
@@ -61,6 +76,8 @@ export function EnvironmentManager({ scope = "station" }: { scope?: string }) {
       <select value={profile} onChange={e=>{setProfile(e.target.value);localStorage.setItem(profileKey,e.target.value);}} style={{width:"100%",maxWidth:500}}>
         {profiles.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
       </select>
+      {owner && repo && <p className="text-muted" style={{fontSize:12}}>{detected==="unavailable"?"Project type unavailable; select manually.":detected?"Suggested from repository root: "+(profiles.find(p=>p.id===detected)?.name||detected):"Checking repository manifests…"}</p>}
+      {checked && missing.some(t=>t.id==="wix") && <label style={{display:"block",marginTop:10}}>Required WiX version <input value={wixVersion} onChange={e=>setWixVersion(e.target.value)} placeholder="e.g. 5.0.2" /></label>}
       <label style={{display:"block",marginTop:16,marginBottom:6}}>Existing environment folders (optional, one per line)</label>
       <textarea value={extra} onChange={e=>setExtra(e.target.value)} rows={3} style={{width:"100%",boxSizing:"border-box"}} placeholder={"C:\\Projects\\myapp\\.venv\nC:\\Tools\\Python"} />
       <p className="text-muted" style={{fontSize:12}}>Searches the current PATH, common installation folders, Python environments and additional folders (including Scripts / bin). Paths stay on this machine. Discovery does not alter runner PATH. If a tool was found outside PATH, configure the workflow or restart after the official installer updates PATH.</p>

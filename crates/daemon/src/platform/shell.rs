@@ -49,9 +49,22 @@ pub fn resolve_shell_path() -> Option<String> {
     essential_dirs.push(PathBuf::from(r"C:\Windows\System32\WindowsPowerShell\v1.0"));
     // PowerShell 7 can be installed anywhere, but the default is:
     if let Ok(pf) = std::env::var("ProgramFiles") {
-        essential_dirs.push(PathBuf::from(pf).join("PowerShell\\7"));
+        let pf = PathBuf::from(pf);
+        essential_dirs.push(pf.join("PowerShell\\7"));
+        essential_dirs.push(pf.join("Go").join("bin"));
+        essential_dirs.push(pf.join("nodejs"));
+        essential_dirs.push(pf.join("dotnet"));
     }
 
+    if let Some(home) = std::env::var_os("USERPROFILE").map(PathBuf::from) {
+        essential_dirs.push(home.join(".cargo").join("bin"));
+        essential_dirs.push(home.join(".dotnet").join("tools"));
+        essential_dirs.push(home.join("go").join("bin"));
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        essential_dirs.push(local.join("Programs").join("nodejs"));
+        essential_dirs.push(local.join("Programs").join("Git").join("cmd"));
+    }
     let mut path = current;
     for dir in &essential_dirs {
         let dir_str = dir.to_string_lossy();

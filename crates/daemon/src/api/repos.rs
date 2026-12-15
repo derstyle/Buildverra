@@ -132,3 +132,37 @@ pub async fn lab_build_dispatch(State(state): State<AppState>, Json(request): Js
     if !resp.status().is_success() { return Err((StatusCode::BAD_GATEWAY,format!("GitHub dispatch failed: HTTP {}",resp.status()))); }
     Ok(Json(serde_json::json!({"accepted":true,"previous_run_id":runs.first().and_then(|r|r["id"].as_u64())})))
 }
+
+fn profile_from_root(names: &[String]) -> &'static str {
+    let has = |name: &str| names.iter().any(|n| n.eq_ignore_ascii_case(name));
+    if has("Cargo.toml") && (has("package.json") || has("apps") || has("src-tauri")) { "tauri" }
+    else if has("go.mod") { "go" }
+    else if has("ProjectSettings") && has("Assets") { "unity" }
+    else if has("pyproject.toml") || has("requirements.txt") || has("setup.py") { "python" }
+    else if has("package.json") { "node" }
+    else if names.iter().any(|n| n.ends_with(".sln") || n.ends_with(".wixproj")) { "windows" }
+    else { "custom" }
+}
+
+pub async fn project_profile(
+    State(state): State<AppState>,
+    axum::extract::Path((owner, repo)): axum::extract::Path<(String,String)>,
+) -> Result<Json<serde_json::Value>, (StatusCode,String)> {
+    let safe = |s: &str| !s.is_empty() && s.len() <= 100 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b,b'-'|b'_'|b'.')) && s != "." && s != "..";
+    if !safe(&owner) || !safe(&repo) { return Err((StatusCode::BAD_REQUEST,"Invalid repository".into())); }
+    let token = state.auth.token().await.ok_or((StatusCode::UNAUTHORIZED,"Sign in to detect project type".into()))?;
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(8)).build().map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
+    let res = client.get(format!("https://api.github.com/repos/{owner}/{repo}/contents"))
+        .bearer_auth(token).header("User-Agent","Buildverra").send().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if !res.status().is_success() { return Err((StatusCode::BAD_GATEWAY,format!("Project detection: HTTP {}",res.status()))); }
+    let entries: Vec<serde_json::Value> = res.json().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
+    let names: Vec<String> = entries.iter().filter_map(|e|e["name"].as_str().map(str::to_owned)).collect();
+    Ok(Json(serde_json::json!({"profile":profile_from_root(&names)})))
+}
+#[cfg(test)]
+#[test]
+fn detects_project_manifests_not_repository_names() {
+    assert_eq!(profile_from_root(&["go.mod".into(),"package.json".into()]),"go");
+    assert_eq!(profile_from_root(&["Cargo.toml".into(),"apps".into()]),"tauri");
+    assert_eq!(profile_from_root(&["README.md".into()]),"custom");
+}

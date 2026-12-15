@@ -4,9 +4,17 @@ use std::process::Stdio;
 use tokio::process::{Child, Command};
 
 use crate::platform::process::{config_script, configure_process_group, run_script};
+#[cfg(not(windows))]
 use crate::platform::shell::SHELL_PATH;
 
 pub use crate::platform::process::{find_runner_pid, kill_orphaned_processes};
+
+fn runner_shell_path() -> Option<String> {
+    #[cfg(windows)]
+    { crate::platform::shell::resolve_shell_path() }
+    #[cfg(not(windows))]
+    { (*SHELL_PATH).clone() }
+}
 
 pub async fn configure_runner(
     runner_dir: &Path,
@@ -30,7 +38,7 @@ pub async fn configure_runner(
     config_cmd
         .env("HOMERUN_RUNNER_DIR", &dir_str)
         .env("HOMERUN_MANAGED", "1");
-    if let Some(ref path) = *SHELL_PATH {
+    if let Some(ref path) = runner_shell_path() {
         config_cmd.env("PATH", path);
     }
     let output = config_cmd
@@ -80,7 +88,7 @@ pub async fn start_runner(runner_dir: &Path) -> Result<Child> {
         .env("HOMERUN_RUNNER_DIR", &dir_str)
         .env("HOMERUN_MANAGED", "1");
     // Pass the user's full shell PATH so runners can find node, docker, etc.
-    if let Some(ref path) = *SHELL_PATH {
+    if let Some(ref path) = runner_shell_path() {
         cmd.env("PATH", path);
     }
 

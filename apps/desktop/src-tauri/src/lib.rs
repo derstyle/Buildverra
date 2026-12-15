@@ -214,6 +214,7 @@ pub fn run() {
             commands::start_device_flow,
             commands::poll_device_flow,
             commands::list_repos,
+            commands::detect_project_profile,
             commands::get_metrics,
             commands::docker_status,
             commands::service_status,

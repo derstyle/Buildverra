@@ -152,6 +152,10 @@ pub fn open_build_tool_installer(app: tauri::AppHandle, tool: String) -> Result<
 }
 
 
+fn valid_tool_version(version: &str) -> bool {
+    let parts: Vec<_> = version.split('.').collect();
+    parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.len() <= 5 && p.bytes().all(|b|b.is_ascii_digit()))
+}
 fn winget_package(id: &str) -> Option<&'static str> {
     match id {
         "go" => Some("GoLang.Go"),
@@ -163,14 +167,14 @@ fn winget_package(id: &str) -> Option<&'static str> {
 
 /// Explicit, bounded setup of allowlisted packages only. Never upgrade or replace detected tools.
 #[tauri::command]
-pub async fn setup_missing_build_tools(state: tauri::State<'_, crate::AppState>, tools: Vec<String>, extra_dirs: Vec<String>) -> Result<String, String> {
+pub async fn setup_missing_build_tools(state: tauri::State<'_, crate::AppState>, tools: Vec<String>, extra_dirs: Vec<String>, wix_version: Option<String>) -> Result<String, String> {
     #[cfg(not(windows))]
-    { let _ = (state, tools, extra_dirs); return Err("Windows setup only".into()); }
+    { let _ = (state, tools, extra_dirs, wix_version); return Err("Windows setup only".into()); }
     #[cfg(windows)]
     {
         static SETUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
         let _guard = SETUP.try_lock().map_err(|_| "Setup already running".to_string())?;
-        if tools.is_empty() || tools.len() > 3 || tools.iter().any(|t| winget_package(t).is_none()) {
+        if tools.is_empty() || tools.len() > 4 || tools.iter().any(|t| t != "wix" && winget_package(t).is_none()) {
             return Err("Unsupported setup request".into());
         }
         let client = state.client.lock().await.clone_connection();
@@ -182,14 +186,29 @@ pub async fn setup_missing_build_tools(state: tauri::State<'_, crate::AppState>,
         missing.sort();
         missing.dedup();
         if missing.is_empty() { return Ok("Existing tools found. Nothing installed.".into()); }
+        let dotnet = inventory.iter().find(|t| t.id == "dotnet").and_then(|t|t.paths.first()).cloned();
+        if missing.iter().any(|id|id=="wix") {
+            let version = wix_version.as_deref().unwrap_or("");
+            if !valid_tool_version(version) { return Err("Specify the exact WiX version required by the project".into()); }
+            if dotnet.is_none() { return Err("WiX requires an existing .NET SDK; install the required SDK first".into()); }
+        }
         let winget = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
             .map(|p| p.join("Microsoft").join("WindowsApps").join("winget.exe"))
-            .filter(|p| p.is_file()).ok_or("Windows Package Manager not found. Use Official setup instead.")?;
+            .filter(|p| p.is_file());
+        if missing.iter().any(|id|id!="wix") && winget.is_none() { return Err("Windows Package Manager not found. Use Official setup instead.".into()); }
         tauri::async_runtime::spawn_blocking(move || {
             let mut installed = Vec::new();
             for id in missing {
+                if id == "wix" {
+                    let exe = dotnet.as_ref().ok_or("Missing .NET SDK")?;
+                    let version = wix_version.as_deref().ok_or("Missing WiX version")?;
+                    let status = std::process::Command::new(exe).args(["tool","install","--global","wix","--version",version]).status().map_err(|e|e.to_string())?;
+                    if !status.success() { return Err(format!("WiX setup failed: {status}. Existing tools were not upgraded. Completed: {}",installed.join(", "))); }
+                    installed.push(id);
+                    continue;
+                }
                 let package = winget_package(&id).ok_or("Unsupported tool")?;
-                let status = std::process::Command::new(&winget)
+                let status = std::process::Command::new(winget.as_ref().ok_or("Missing WinGet")?)
                     .args(["install", "--id", package, "--exact", "--source", "winget", "--no-upgrade", "--accept-source-agreements", "--accept-package-agreements"])
                     .status().map_err(|e| e.to_string())?;
                 if !status.success() {

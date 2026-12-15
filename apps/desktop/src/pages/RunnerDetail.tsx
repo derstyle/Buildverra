@@ -716,7 +716,7 @@ export function RunnerDetail() {
             <span className="text-muted">Native build tools · check installed environment before building</span>
             <button className="btn btn-secondary" onClick={()=>setShowEnvironment(v=>!v)}>{showEnvironment?"Close check":"Check environment"}</button>
           </div>
-          {showEnvironment && <EnvironmentManager key={config.id} scope={config.id}/>}
+          {showEnvironment && <EnvironmentManager key={config.id} scope={config.id} owner={config.repo_owner} repo={config.repo_name}/>}
         </div>
 
         {/* Runner Process Logs — full width */}

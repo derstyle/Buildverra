@@ -619,3 +619,12 @@ pub fn open_local_archive(app: tauri::AppHandle) -> Result<(),String> {
     std::fs::create_dir_all(&root).map_err(|e|e.to_string())?;
     app.opener().open_path(root.to_string_lossy().into_owned(),None::<&str>).map_err(|e|e.to_string())
 }
+
+#[tauri::command]
+pub async fn detect_project_profile(state: State<'_, AppState>, owner: String, repo: String) -> Result<serde_json::Value,String> {
+    let safe = |s: &str| !s.is_empty() && s.len() <= 100 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b,b'-'|b'_'|b'.')) && s != "." && s != "..";
+    if !safe(&owner) || !safe(&repo) { return Err("Invalid repository".into()); }
+    let client = state.client.lock().await.clone_connection();
+    let body = client.request("GET",&format!("/repos/{owner}/{repo}/profile"),None).await?;
+    serde_json::from_str(&body).map_err(|e|e.to_string())
+}

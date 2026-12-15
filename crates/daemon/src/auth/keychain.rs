@@ -9,15 +9,22 @@ fn auth_file_path() -> PathBuf {
         .join("auth.json")
 }
 
+// Self-build tests run under the same Windows account as the live daemon.
+fn isolated_test_auth() -> bool {
+    cfg!(test) || std::env::var_os("HOMERUN_SKIP_KEYCHAIN").is_some()
+}
 pub fn store_token(_service: &str, _account: &str, token: &str) -> Result<()> {
+    if isolated_test_auth() { return Ok(()); }
     store_token_at(&auth_file_path(), token)
 }
 
 pub fn get_token(_service: &str, _account: &str) -> Result<Option<String>> {
+    if isolated_test_auth() { return Ok(None); }
     get_token_at(&auth_file_path())
 }
 
 pub fn delete_token(_service: &str, _account: &str) -> Result<()> {
+    if isolated_test_auth() { return Ok(()); }
     delete_token_at(&auth_file_path())
 }
 
@@ -57,6 +64,13 @@ fn delete_token_at(path: &std::path::Path) -> Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn test_public_auth_wrappers_never_touch_live_credentials() {
+        assert!(isolated_test_auth());
+        store_token("test", "test", "test-token").unwrap();
+        assert_eq!(get_token("test", "test").unwrap(), None);
+        delete_token("test", "test").unwrap();
+    }
     #[test]
     fn test_store_and_retrieve_token() {
         let dir = tempfile::tempdir().unwrap();

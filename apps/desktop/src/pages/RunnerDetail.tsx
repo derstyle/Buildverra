@@ -357,6 +357,7 @@ export function RunnerDetail() {
           </Link>
           <span className="breadcrumb-sep">›</span>
           <span className="breadcrumb-current">{config.name}</span>
+          <span title={config.labels.join(", ")} style={{display:"inline-flex",gap:4,flexWrap:"wrap"}}>{config.labels.map(lbl=><span key={lbl} className="label-tag" style={{fontSize:10,padding:"1px 5px"}}>{lbl}</span>)}</span>
           <span
             title={config.id}
             style={{
@@ -391,8 +392,8 @@ export function RunnerDetail() {
           <div className="error-banner">{runner.error_message}</div>
         )}
         {/* Top section: current job card on left, actions + stats on right */}
-        <div style={{ display: "flex", flexDirection: "row-reverse", gap: 16, marginBottom: 12 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ display: "flex", flexDirection: "row-reverse", flexWrap:"wrap", gap: 12, marginBottom: 10 }}>
+          <div style={{ flex: "1 1 340px", minWidth: 0 }}>
             {/* Action buttons */}
             {isAuthenticated && (
               <div className="flex items-center gap-8" style={{ marginBottom: 16 }}>
@@ -503,27 +504,12 @@ export function RunnerDetail() {
                   </div>
                 </>
               )}
-              {config.labels.length > 0 && (
-                <>
-                  <span style={{ color: "var(--border)" }}>|</span>
-                  <div className="flex items-center" style={{ gap: 4 }}>
-                    {config.labels.map((lbl) => (
-                      <span
-                        key={lbl}
-                        className="label-tag"
-                        style={{ fontSize: 11, padding: "1px 6px" }}
-                      >
-                        {lbl}
-                      </span>
-                    ))}
-                  </div>
-                </>
-              )}
+
             </div>
             <BuildCommander key={config.id} runner={runner} runners={runners} authenticated={isAuthenticated} onTools={()=>setShowEnvironment(v=>!v)}/>
           </div>
           {/* Right: Current Job card */}
-          <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ flex: "1 1 340px", minWidth: 0 }}>
             <div className="runner-card runner-card-job" style={{ overflow: "hidden" }}>
               <div className="runner-card-glow runner-card-glow-blue" />
               <div className="flex items-center justify-between">
@@ -963,7 +949,7 @@ export function RunnerDetail() {
                             {isExpanded ? "\u25BE" : "\u25B8"}
                           </span>
                         )}
-                        <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ flex: "1 1 340px", minWidth: 0 }}>
                           {entry.latest_attempt && (
                             <span
                               style={{

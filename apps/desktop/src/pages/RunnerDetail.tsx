@@ -681,7 +681,7 @@ export function RunnerDetail() {
 
         {runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={"queue-"+config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
 
-        {showEnvironment && <section><button className="btn btn-secondary" onClick={()=>setShowEnvironment(false)}>Close tools</button><EnvironmentManager key={config.id} scope={config.id} owner={config.repo_owner} repo={config.repo_name} onReady={()=>setShowEnvironment(false)}/></section>}
+        {showEnvironment && <section><button className="btn btn-secondary" onClick={()=>setShowEnvironment(false)}>Close tools</button><EnvironmentManager key={config.id} scope={config.id} owner={config.repo_owner} repo={config.repo_name}/></section>}
 
         {/* Runner Process Logs — full width */}
         <div

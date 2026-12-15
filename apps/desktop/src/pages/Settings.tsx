@@ -171,7 +171,10 @@ export function Settings() {
         <h1 className="page-title">Settings</h1>
       </div>
 
-      <EnvironmentManager />
+      <details style={{ marginBottom: 24 }}>
+        <summary style={{ cursor: "pointer", fontWeight: 600, marginBottom: 12 }}>Build environments · advanced settings</summary>
+        <EnvironmentManager />
+      </details>
 
       {/* Auth section */}
       <section style={{ marginBottom: 32 }}>

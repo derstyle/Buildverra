@@ -3,11 +3,12 @@
 pub async fn thermal_snapshot() -> Result<serde_json::Value, String> {
     #[cfg(target_os = "windows")]
     {
-        use std::{os::windows::process::CommandExt, time::Duration};
+        use std::time::Duration;
         let root = std::env::var_os("SystemRoot").ok_or("Windows system directory unavailable")?;
         let exe = std::path::PathBuf::from(root).join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
         let script = r#"
 $ErrorActionPreference = 'SilentlyContinue'
+[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $out = @()
 foreach ($ns in @('root\LibreHardwareMonitor','root\OpenHardwareMonitor')) {
   $sensors = @(Get-CimInstance -Namespace $ns -ClassName Sensor -Filter "SensorType='Temperature'" -ErrorAction SilentlyContinue)
@@ -22,7 +23,7 @@ foreach ($ns in @('root\LibreHardwareMonitor','root\OpenHardwareMonitor')) {
     break
   }
 }
-if (-not @($out | Where-Object {$_.kind -eq 'SSD / drive'}).Count) {
+if (@($out | Where-Object {$_.kind -eq 'SSD / drive'}).Count -eq 0) {
   foreach ($disk in @(Get-PhysicalDisk -ErrorAction SilentlyContinue)) {
     $counter = $disk | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
     if ($null -ne $counter.Temperature -and $counter.Temperature -gt 0 -and $counter.Temperature -lt 150) {
@@ -33,7 +34,7 @@ if (-not @($out | Where-Object {$_.kind -eq 'SSD / drive'}).Count) {
 ConvertTo-Json -InputObject @($out) -Compress
 "#;
         let mut cmd = tokio::process::Command::new(exe);
-        cmd.as_std_mut().creation_flags(0x08000000);
+        cmd.creation_flags(0x08000000);
         cmd.args(["-NoProfile", "-NonInteractive", "-Command", script]);
         cmd.kill_on_drop(true);
         let output = tokio::time::timeout(Duration::from_secs(8), cmd.output()).await

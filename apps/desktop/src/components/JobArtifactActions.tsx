@@ -61,7 +61,7 @@ export function JobArtifactActions({ files, runUrl, succeeded, jobName, allowIns
   return <div onClick={e=>e.stopPropagation()} style={{padding:"8px 12px 10px 38px",background:"var(--bg-secondary)",borderTop:"1px solid var(--border)"}}>
     {items.map(f => <div key={f.path} style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",padding:"4px 0"}}>
       <div style={{flex:"1 1 270px",minWidth:0}}>
-        <div style={{fontWeight:600,fontSize:12}}>{f.path.split(/[\\/]/).pop()} <span className="text-muted">· attempt {f.attempt} · {(f.bytes/1048576).toFixed(2)} MB</span></div>
+        <div style={{fontWeight:600,fontSize:12}}>{f.path.split(/[\\/]/).pop()} <span className="text-muted">· attempt {f.attempt} · {(f.bytes/1048576).toFixed(2)} MB{f.path.endsWith(".msi") ? " · unsigned preview" : ""}</span></div>
         <div className="text-muted" title={f.path} style={{fontSize:11,overflowWrap:"anywhere",userSelect:"text"}}>{f.path}</div>
       </div>
       <button className="btn btn-secondary" disabled={busy} onClick={()=>void act(f,false)}>Open folder</button>

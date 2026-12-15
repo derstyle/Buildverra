@@ -571,20 +571,24 @@ fn artifact_root() -> Result<std::path::PathBuf,String> {
 #[tauri::command]
 pub async fn local_artifacts() -> Result<Vec<serde_json::Value>,String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let root = artifact_root()?.join("Buildverra-Lab").join("artifact-inspector");
-        if !root.exists() { return Ok(Vec::new()); }
+        let archive = artifact_root()?;
         let mut results = Vec::new();
-        let dirs = std::fs::read_dir(root).map_err(|e|e.to_string())?;
-        for entry in dirs.flatten() {
-            if !entry.file_type().map(|t|t.is_dir()&&!t.is_symlink()).unwrap_or(false) {continue;}
-            let name = entry.file_name().to_string_lossy().into_owned();
-            let Some((run,attempt)) = name.strip_prefix("run-").and_then(|s|s.split_once("-attempt-")) else {continue;};
-            if run.parse::<u64>().is_err() || attempt.parse::<u64>().is_err() {continue;}
-            let package = entry.path().join("Buildverra-Artifact-Inspector-0.1.0.pyz");
-            let manifest = entry.path().join("SHA256SUMS.txt");
-            let Ok(meta) = std::fs::symlink_metadata(&package) else {continue;};
-            if !meta.file_type().is_file() || !manifest.is_file() {continue;}
-            results.push(serde_json::json!({"run_id":run,"attempt":attempt,"name":"Buildverra Artifact Inspector 0.1.0","bytes":meta.len(),"path":package.to_string_lossy()}));
+        for (root, filename, display_name) in [
+            (archive.join("Buildverra-Lab").join("artifact-inspector"), "Buildverra-Artifact-Inspector-0.1.0.pyz", "Buildverra Artifact Inspector 0.1.0"),
+            (archive.join("Buildverra").join("self-build"), "Buildverra_0.0.6_x64_en-US.msi", "Buildverra 0.06 Windows MSI"),
+        ] {
+            if !root.exists() { continue; }
+            for entry in std::fs::read_dir(root).map_err(|e|e.to_string())?.flatten() {
+                if !entry.file_type().map(|t|t.is_dir()&&!t.is_symlink()).unwrap_or(false) {continue;}
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let Some((run,attempt)) = name.strip_prefix("run-").and_then(|s|s.split_once("-attempt-")) else {continue;};
+                if run.parse::<u64>().is_err() || attempt.parse::<u64>().is_err() {continue;}
+                let package = entry.path().join(filename);
+                let manifest = entry.path().join("SHA256SUMS.txt");
+                let Ok(meta) = std::fs::symlink_metadata(&package) else {continue;};
+                if !meta.file_type().is_file() || !manifest.is_file() {continue;}
+                results.push(serde_json::json!({"run_id":run,"attempt":attempt,"name":display_name,"bytes":meta.len(),"path":package.to_string_lossy()}));
+            }
         }
         results.sort_by_key(|r| (r["run_id"].as_str().and_then(|s|s.parse::<u64>().ok()).unwrap_or(0),r["attempt"].as_str().and_then(|s|s.parse::<u64>().ok()).unwrap_or(0)));
         results.reverse();

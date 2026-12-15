@@ -72,6 +72,9 @@ pub async fn shutdown_daemon(
 pub async fn shutdown_for_update(
     State(state): State<AppState>,
 ) -> Result<(StatusCode, Json<serde_json::Value>), (StatusCode, Json<serde_json::Value>)> {
+    // Windows uses an HKCU Run entry at logon, not a supervised SCM service.
+    // It does not restart this daemon during an in-session MSI handoff.
+    #[cfg(not(windows))]
     if crate::platform::service::is_daemon_installed() {
         return Err((StatusCode::CONFLICT, Json(json!({"error":"Managed daemon service must be stopped before updating"}))));
     }

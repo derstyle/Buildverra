@@ -9,7 +9,7 @@ import { RunnerTable } from "../components/RunnerTable";
 import { NewRunnerWizard } from "../components/NewRunnerWizard";
 
 export function Dashboard() {
-  const { auth } = useAuth();
+  const { auth, loading: authLoading } = useAuth();
   const navigate = useNavigate();
   const isAuthenticated = auth.authenticated;
   const {
@@ -120,7 +120,7 @@ export function Dashboard() {
         </div>
       </div>
 
-      {!isAuthenticated && (
+      {!isAuthenticated && !authLoading && (
         <div
           className="card"
           style={{
@@ -150,7 +150,7 @@ export function Dashboard() {
         <StatsCard label="Total Runners" value={runners.length} />
         <StatsCard label="Online" value={online} color="var(--accent-green)" />
         <StatsCard label="Busy" value={busy} color="var(--accent-yellow)" />
-        <StatsCard label="Avg CPU" value={`${avgCpu.toFixed(1)}%`} color="var(--accent-blue)" />
+        <StatsCard label="Avg runner CPU (host %)" value={`${avgCpu.toFixed(1)}%`} color="var(--accent-blue)" />
       </div>
 
       <ResourceMonitor metrics={metrics} />

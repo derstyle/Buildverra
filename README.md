@@ -3,15 +3,29 @@
 
 # Buildverra
 
-### Your hardware. Your builds. Your files.
+### Build more. Spend less on build infrastructure.
 
-**Open source · Local-first build infrastructure · Windows Developer Preview**
+Your hardware. Your builds. Your files.
 
-[Website (EN)](https://derstyle.github.io/Buildverra/) · [Deutsch](https://derstyle.github.io/Buildverra/de.html) · [Development source 0.06](https://github.com/derstyle/Buildverra/tree/dev/self-build-006) · [MIT license](LICENSE)
+**Free & open source · Built for indie developers and small teams · Windows x64**
+
+[**Download source ZIP — 0.07**](https://github.com/derstyle/Buildverra/archive/b9925b22746a772536430e10e7c0c6f14c33f1d0.zip) · [Windows releases](https://github.com/derstyle/Buildverra/releases) · [Website (EN)](https://derstyle.github.io/Buildverra/) · [Deutsch](https://derstyle.github.io/Buildverra/de.html) · [Development source 0.06](https://github.com/derstyle/Buildverra/tree/dev/self-build-006) · [MIT license](LICENSE)
 
 </div>
 
 > **15 December 2026 — Buildverra built its own successor.** Version 0.05 dispatched a native Windows build of version 0.06 on an ordinary eight-logical-processor development workstation. The resulting MSI was verified, archived locally and installed. This is a working developer preview, not a production-ready public release.
+
+## 36:48 → 9:22. Same build, warm cache.
+
+**74.5% less elapsed time · 3.93× speedup · 27m 26s saved**
+
+Two successful local 0.07 builds on the same eight-logical-processor Windows workstation, same source revision, same Maximum profile and two Cargo jobs. Both passed 571 software tests and verified the MSI locally. No mandatory Actions artifact upload. [Read the measured build report](docs/benchmark-007.md).
+
+Indie developers should be able to ship software without paying for compute they already own. Turn an existing PC into a build station, reuse compiler work, keep finished packages locally and spend your budget where it matters. Buildverra itself is MIT-licensed and free to use, including commercially. Hardware, electricity and any third-party services still have costs.
+
+## Give it a try
+
+**[Download the tested 0.07 source ZIP](https://github.com/derstyle/Buildverra/archive/b9925b22746a772536430e10e7c0c6f14c33f1d0.zip)** or check [Windows releases](https://github.com/derstyle/Buildverra/releases). A native MSI has been built and installed in our Lab; the downloadable public MSI has not yet been published. The ZIP is source code, not an installer. To build it yourself, use an existing compatible Windows Rust/MSVC, Node/npm, Python and PowerShell 7 environment and the [version-specific build script](https://github.com/derstyle/Buildverra/blob/b9925b22746a772536430e10e7c0c6f14c33f1d0/scripts/build-windows-foundation.ps1). Use a trusted private repository and test station.
 
 ## Real builds. Real numbers.
 
@@ -49,12 +63,14 @@ Our first Python package completed all seven tests and checksum verification, bu
 | Stage | Status |
 | --- | --- |
 | 0.06 native self-build and install | Verified in the private Lab |
-| [0.07 Self-Optimizing](https://github.com/derstyle/Buildverra/tree/dev/self-optimizing-007) | Candidate: fixed-size CPU view, local timestamps, local cache, disk checks and resource presets; validation pending |
+| [0.07 Self-Optimizing](https://github.com/derstyle/Buildverra/tree/dev/self-optimizing-007) | Installed and successful cold/warm self-builds; fixed-size CPU view, local timestamps, local cache, disk checks and resource presets |
 | Integrated first-run tool setup | Planned |
-| Warm-cache and two-runner stress tests | Planned, results not yet measured |
+| Warm-cache benchmark | Verified: 36:48 → 9:22 |
+| [0.08 Job Results](https://github.com/derstyle/Buildverra/tree/dev/job-results-008) | Candidate, validation pending |
+| Two-runner stress test | Planned |
 | Signed public distribution | Not available yet |
 
-The default branch preserves the original HomeRun foundation and project documentation. Developer preview source changes live on the linked development branches, with the version-specific Windows build script applying the Buildverra patches. There is no verified public installer release yet. Do not confuse the original upstream installer with Buildverra.
+The default branch preserves the original HomeRun foundation and project documentation. Developer preview source changes live on the linked development branches, with the version-specific Windows build script applying the Buildverra patches. The locally verified MSI is not yet a public download. Do not confuse the original upstream installer with Buildverra.
 
 ## Development & trust
 

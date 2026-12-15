@@ -11,7 +11,7 @@ const profiles = [
   { id: "unity", name: "Unity", tools: ["git","unity"] },
   { id: "custom", name: "Custom — inventory", tools: [] },
 ];
-export function EnvironmentManager({ scope = "station", owner, repo }: { scope?: string; owner?: string; repo?: string }) {
+export function EnvironmentManager({ scope = "station", owner, repo, onReady }: { scope?: string; owner?: string; repo?: string; onReady?: () => void }) {
   const profileKey = "buildverra.environment.profile." + scope;
   const [profile, setProfile] = useState(() => localStorage.getItem(profileKey) || (scope === "station" ? "tauri" : "custom"));
   const [extra, setExtra] = useState(() => localStorage.getItem("buildverra.environment.dirs") || "");
@@ -49,6 +49,11 @@ export function EnvironmentManager({ scope = "station", owner, repo }: { scope?:
   const selected = profiles.find(p => p.id === profile) || profiles[0];
   const visible = selected.tools.length ? selected.tools.map(id => tools.find(t => t.id === id)).filter((t): t is ToolCheck => !!t) : tools;
   const found = visible.filter(t => t.paths.length > 0).length;
+  // A custom inventory or incomplete profile is not a verified environment.
+  useEffect(()=>{
+    if (onReady && checked && !busy && !settingUp && !error && selected.tools.length>0 &&
+      selected.tools.every(id=>tools.some(t=>t.id===id && t.paths.length>0 && (t.on_path || id==="msvc")))) onReady();
+  },[checked,busy,settingUp,error,selected,tools,onReady]);
   const supported = new Set(["go","git","pwsh","wix"]);
   const missing = visible.filter(t => !t.paths.length && supported.has(t.id));
   async function setup() {

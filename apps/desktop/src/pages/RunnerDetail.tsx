@@ -520,8 +520,7 @@ export function RunnerDetail() {
                 </>
               )}
             </div>
-            <div style={{display:"flex",justifyContent:"flex-end",marginBottom:4}}><button className="btn btn-secondary" style={{fontSize:11,padding:"3px 8px"}} aria-expanded={showEnvironment} onClick={()=>setShowEnvironment(v=>!v)}>{showEnvironment?"Close tools":isLabQueueRunner(runner)&&runner.last_completed_job?.succeeded?"✓ Last build verified · Tools":"Build tools · Check"}</button></div>
-            <BuildCommander key={config.id} runner={runner} runners={runners} authenticated={isAuthenticated}/>
+            <BuildCommander key={config.id} runner={runner} runners={runners} authenticated={isAuthenticated} onTools={()=>setShowEnvironment(v=>!v)}/>
           </div>
           {/* Right: Current Job card */}
           <div style={{ flex: 1, minWidth: 0 }}>
@@ -589,7 +588,13 @@ export function RunnerDetail() {
                   <ProcessActivity
                     currentStep={steps.find(s => s.status === "running")?.name}
                     jobStartedAt={runner.job_started_at ?? undefined}
+                    stale={!!runnerConnectionError}
                   />
+                  <div style={{display:"flex",flexDirection:"column",gap:4,fontSize:12,marginTop:4}}>
+                    <div className="text-muted">{steps.filter(s=>["succeeded","failed","skipped","cancelled"].includes(s.status)).length}/{stepsDiscovered} discovered steps complete</div>
+                    {steps.filter(s=>s.status==="running").map(s=><div key={s.number} style={{color:"var(--accent-yellow)",fontWeight:600}}>● {s.name}</div>)}
+                    {steps.filter(s=>s.status==="succeeded").slice(-1).map(s=><div key={s.number} className="text-muted">✓ Previous: {s.name}</div>)}
+                  </div>
                 </div>
               ) : runner.last_completed_job ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -690,7 +695,7 @@ export function RunnerDetail() {
 
         {runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={"queue-"+config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
 
-        {showEnvironment && <EnvironmentManager key={config.id} scope={config.id} owner={config.repo_owner} repo={config.repo_name}/>}
+        {showEnvironment && <section><button className="btn btn-secondary" onClick={()=>setShowEnvironment(false)}>Close tools</button><EnvironmentManager key={config.id} scope={config.id} owner={config.repo_owner} repo={config.repo_name} onReady={()=>setShowEnvironment(false)}/></section>}
 
         {/* Runner Process Logs — full width */}
         <div

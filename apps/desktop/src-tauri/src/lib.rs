@@ -4,6 +4,7 @@ mod commands;
 mod job_artifacts;
 mod tray;
 mod window;
+mod thermal;
 
 use client::DaemonClient;
 use tauri::menu::{AboutMetadata, MenuBuilder, MenuItem, SubmenuBuilder};
@@ -189,6 +190,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::health_check,
+            thermal::thermal_snapshot,
             commands::lab_build_status,
             commands::lab_build_dispatch,
             commands::local_artifacts,

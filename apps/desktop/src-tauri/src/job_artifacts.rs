@@ -83,8 +83,8 @@ pub async fn install_job_msi(app: tauri::AppHandle, state: tauri::State<'_, crat
         }
         let client = state.client.lock().await.clone_connection();
         let runners = client.list_runners().await?;
-        if runners.iter().any(|r| r.state != "offline" || r.pid.is_some() || r.current_job.is_some()) {
-            return Err("Finish active jobs and stop all runners first. No job was cancelled.".into());
+        if runners.iter().any(|r| r.current_job.is_some() || r.container_id.is_some() || !(r.state == "offline" && r.pid.is_none() || r.state == "online" && r.config.mode == "app" && r.pid.is_some())) {
+            return Err("Active or unsupported runner state. Finish jobs before updating.".into());
         }
         let (package, expected) = tauri::async_runtime::spawn_blocking(move || {
             let (folder, package) = archive_location(run, attempt, &filename)?;

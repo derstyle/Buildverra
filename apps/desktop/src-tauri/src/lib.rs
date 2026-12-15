@@ -188,6 +188,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::health_check,
+            commands::lab_build_status,
+            commands::lab_build_dispatch,
+            commands::local_artifacts,
+            commands::open_local_archive,
             environment::inspect_build_environment,
             environment::open_build_tool_installer,
             commands::daemon_available,

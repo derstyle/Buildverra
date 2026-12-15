@@ -547,3 +547,56 @@ pub fn send_notification(title: String, body: String, icon_path: String) -> Resu
         Ok(())
     }
 }
+
+
+#[tauri::command]
+pub async fn lab_build_status(state: State<'_, AppState>) -> Result<serde_json::Value,String> {
+    let client = state.client.lock().await.clone_connection();
+    let body = client.request("GET","/lab/build",None).await?;
+    serde_json::from_str(&body).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn lab_build_dispatch(state: State<'_, AppState>) -> Result<serde_json::Value,String> {
+    let client = state.client.lock().await.clone_connection();
+    let body = client.request("POST","/lab/build",None).await?;
+    serde_json::from_str(&body).map_err(|e| e.to_string())
+}
+
+fn artifact_root() -> Result<std::path::PathBuf,String> {
+    let home = dirs::home_dir().ok_or("Home directory unavailable")?;
+    Ok(home.join(".buildverra").join("artifacts"))
+}
+
+#[tauri::command]
+pub async fn local_artifacts() -> Result<Vec<serde_json::Value>,String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let root = artifact_root()?.join("Buildverra-Lab").join("artifact-inspector");
+        if !root.exists() { return Ok(Vec::new()); }
+        let mut results = Vec::new();
+        let dirs = std::fs::read_dir(root).map_err(|e|e.to_string())?;
+        for entry in dirs.flatten() {
+            if !entry.file_type().map(|t|t.is_dir()&&!t.is_symlink()).unwrap_or(false) {continue;}
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some((run,attempt)) = name.strip_prefix("run-").and_then(|s|s.split_once("-attempt-")) else {continue;};
+            if run.parse::<u64>().is_err() || attempt.parse::<u64>().is_err() {continue;}
+            let package = entry.path().join("Buildverra-Artifact-Inspector-0.1.0.pyz");
+            let manifest = entry.path().join("SHA256SUMS.txt");
+            let Ok(meta) = std::fs::symlink_metadata(&package) else {continue;};
+            if !meta.file_type().is_file() || !manifest.is_file() {continue;}
+            results.push(serde_json::json!({"run_id":run,"attempt":attempt,"name":"Buildverra Artifact Inspector 0.1.0","bytes":meta.len(),"path":package.to_string_lossy()}));
+        }
+        results.sort_by_key(|r| (r["run_id"].as_str().and_then(|s|s.parse::<u64>().ok()).unwrap_or(0),r["attempt"].as_str().and_then(|s|s.parse::<u64>().ok()).unwrap_or(0)));
+        results.reverse();
+        results.truncate(20);
+        Ok::<_,String>(results)
+    }).await.map_err(|e|e.to_string())?
+}
+
+#[tauri::command]
+pub fn open_local_archive(app: tauri::AppHandle) -> Result<(),String> {
+    use tauri_plugin_opener::OpenerExt;
+    let root = artifact_root()?;
+    std::fs::create_dir_all(&root).map_err(|e|e.to_string())?;
+    app.opener().open_path(root.to_string_lossy().into_owned(),None::<&str>).map_err(|e|e.to_string())
+}

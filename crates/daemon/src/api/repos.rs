@@ -166,3 +166,106 @@ fn detects_project_manifests_not_repository_names() {
     assert_eq!(profile_from_root(&["Cargo.toml".into(),"apps".into()]),"tauri");
     assert_eq!(profile_from_root(&["README.md".into()]),"custom");
 }
+
+type RepoError = (StatusCode,String);
+fn repo_bad(message: &str) -> RepoError { (StatusCode::BAD_REQUEST,message.into()) }
+fn safe_repo_part(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 100 && s != "." && s != ".." &&
+        s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b,b'-'|b'_'|b'.'))
+}
+#[derive(Clone,Debug,serde::Deserialize,serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct RepositoryBuildPlan {
+    workflow: String,
+    runner_label: String,
+    tools: Vec<String>,
+    #[serde(default)]
+    wix_version: Option<String>,
+    #[serde(default)]
+    performance_input: bool,
+}
+fn valid_plan(p: &RepositoryBuildPlan) -> bool {
+    let allowed = ["git","go","node","npm","python","pwsh","wix","dotnet","rust","cargo","msvc","unity"];
+    safe_repo_part(&p.workflow) && (p.workflow.ends_with(".yml") || p.workflow.ends_with(".yaml"))
+        && safe_repo_part(&p.runner_label) && !["self-hosted","windows","x64","linux","macos","arm64"].contains(&p.runner_label.to_ascii_lowercase().as_str())
+        && !p.tools.is_empty() && p.tools.len() <= allowed.len()
+        && p.tools.iter().all(|t| allowed.contains(&t.as_str()))
+        && p.tools.iter().collect::<std::collections::HashSet<_>>().len() == p.tools.len()
+        && match &p.wix_version {
+            Some(v) => p.tools.iter().any(|t|t=="wix") && v.split('.').count()==3 && v.split('.').all(|x|!x.is_empty() && x.len()<=5 && x.bytes().all(|b|b.is_ascii_digit())),
+            None => true,
+        }
+}
+async fn repo_json(client:&reqwest::Client,token:&str,url:&str) -> Result<serde_json::Value,RepoError> {
+    let res=client.get(url).bearer_auth(token).header("User-Agent","Buildverra").send().await.map_err(|e|(StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if !res.status().is_success() { return Err((StatusCode::BAD_GATEWAY,format!("GitHub request failed: HTTP {}",res.status()))); }
+    res.json().await.map_err(|e|(StatusCode::BAD_GATEWAY,e.to_string()))
+}
+async fn read_repository_plan(state:&AppState,owner:&str,repo:&str) -> Result<(reqwest::Client,String,String,String,Option<RepositoryBuildPlan>),RepoError> {
+    if !safe_repo_part(owner)||!safe_repo_part(repo) {return Err(repo_bad("Invalid repository"));}
+    let token=state.auth.token().await.ok_or((StatusCode::UNAUTHORIZED,"Sign in to GitHub first".into()))?;
+    let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(12)).redirect(reqwest::redirect::Policy::none()).build().map_err(|e|(StatusCode::BAD_GATEWAY,e.to_string()))?;
+    let base=format!("https://api.github.com/repos/{owner}/{repo}");
+    let info=repo_json(&client,&token,&base).await?;
+    if info["private"].as_bool()!=Some(true) || info["permissions"]["push"].as_bool()!=Some(true) {
+        return Err((StatusCode::FORBIDDEN,"Direct native dispatch requires a trusted private repository with write access.".into()));
+    }
+    let branch=info["default_branch"].as_str().filter(|s|!s.is_empty()).ok_or(repo_bad("Default branch unavailable"))?.to_owned();
+    let response=client.get(format!("{base}/contents/.buildverra.json")).query(&[("ref",&branch)])
+        .bearer_auth(&token).header("User-Agent","Buildverra").header("Accept","application/vnd.github.raw+json")
+        .send().await.map_err(|e|(StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if response.status()==reqwest::StatusCode::NOT_FOUND {return Ok((client,token,base,branch,None));}
+    if !response.status().is_success(){return Err((StatusCode::BAD_GATEWAY,format!("Build manifest lookup: HTTP {}",response.status())));}
+    let bytes=response.bytes().await.map_err(|e|(StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if bytes.len()>16384 {return Err(repo_bad("Build manifest too large"));}
+    let plan:RepositoryBuildPlan=serde_json::from_slice(&bytes).map_err(|e|repo_bad(&format!("Invalid .buildverra.json: {e}")))?;
+    if !valid_plan(&plan){return Err(repo_bad("Unsupported build manifest: check workflow, unique runner label and tools"));}
+    Ok((client,token,base,branch,Some(plan)))
+}
+pub async fn repository_build_plan(State(state):State<AppState>,axum::extract::Path((owner,repo)):axum::extract::Path<(String,String)>) -> Result<Json<serde_json::Value>,RepoError>{
+    let (_,_,_,branch,plan)=read_repository_plan(&state,&owner,&repo).await?;
+    Ok(Json(serde_json::json!({"branch":branch,"plan":plan})))
+}
+pub async fn repository_build_dispatch(State(state):State<AppState>,axum::extract::Path((owner,repo)):axum::extract::Path<(String,String)>,Json(request):Json<serde_json::Value>) -> Result<Json<serde_json::Value>,RepoError>{
+    let _guard=DISPATCH_LOCK.lock().await;
+    let (client,token,base,branch,plan)=read_repository_plan(&state,&owner,&repo).await?;
+    let plan=plan.ok_or(repo_bad("Repository has no .buildverra.json opt-in"))?;
+    if request["plan"]!=serde_json::to_value(&plan).map_err(|e|repo_bad(&e.to_string()))? || request["branch"].as_str()!=Some(&branch) {
+        return Err((StatusCode::CONFLICT,"Build configuration changed. Refresh and review it again.".into()));
+    }
+    let id=request["runner_id"].as_str().ok_or(repo_bad("Runner ID missing"))?;
+    let local=state.runner_manager.list().await;
+    let matching:Vec<_>=local.iter().filter(|r|r.config.repo_owner.eq_ignore_ascii_case(&owner) && r.config.repo_name.eq_ignore_ascii_case(&repo) && r.config.labels.iter().any(|l|l.eq_ignore_ascii_case(&plan.runner_label))).collect();
+    if matching.len()!=1 || matching[0].config.id!=id || matching[0].config.mode!=crate::runner::types::RunnerMode::App || matching[0].state!=crate::runner::state::RunnerState::Online || matching[0].current_job.is_some() {
+        return Err((StatusCode::CONFLICT,"Start the unique matching native runner and wait until it is idle.".into()));
+    }
+    let remote=repo_json(&client,&token,&format!("{base}/actions/runners?per_page=100")).await?;
+    let list=remote["runners"].as_array().ok_or(repo_bad("Runner status unavailable"))?;
+    if remote["total_count"].as_u64().unwrap_or(u64::MAX)>list.len() as u64 {return Err(repo_bad("Cannot verify unique runner label across all registered runners"));}
+    let candidates:Vec<_>=list.iter().filter(|r|r["labels"].as_array().is_some_and(|labels|labels.iter().any(|l|l["name"].as_str().is_some_and(|v|v.eq_ignore_ascii_case(&plan.runner_label))))).collect();
+    if candidates.len()!=1 || candidates[0]["name"].as_str()!=Some(matching[0].config.name.as_str()) || candidates[0]["busy"].as_bool()!=Some(false) || candidates[0]["status"].as_str()!=Some("online"){
+        return Err((StatusCode::CONFLICT,"GitHub does not confirm one matching idle runner for the declared label.".into()));
+    }
+    let wf=format!("{base}/actions/workflows/{}",plan.workflow);
+    let meta=repo_json(&client,&token,&wf).await?;
+    if meta["state"].as_str()!=Some("active"){return Err(repo_bad("Workflow is not active"));}
+    let runs=repo_json(&client,&token,&format!("{wf}/runs?event=workflow_dispatch&per_page=20")).await?;
+    let runs=runs["workflow_runs"].as_array().ok_or(repo_bad("Workflow status unavailable"))?;
+    if runs.iter().any(|r|r["status"].as_str()!=Some("completed")){return Err((StatusCode::CONFLICT,"A dispatch of this workflow is already active. Check GitHub.".into()));}
+    let performance=request["performance"].as_str().unwrap_or("balanced");
+    if !matches!(performance,"background"|"balanced"|"maximum"){return Err(repo_bad("Invalid performance setting"));}
+    let mut payload=serde_json::json!({"ref":branch});
+    if plan.performance_input {payload["inputs"]=serde_json::json!({"performance":performance});}
+    let res=client.post(format!("{wf}/dispatches")).bearer_auth(&token).header("User-Agent","Buildverra").json(&payload).send().await.map_err(|e|(StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if !res.status().is_success(){return Err((StatusCode::BAD_GATEWAY,format!("GitHub dispatch: HTTP {}. Check workflow_dispatch and required inputs.",res.status())));}
+    Ok(Json(serde_json::json!({"accepted":true})))
+}
+#[cfg(test)]
+#[test]
+fn repository_plan_rejects_unsafe_workflow_and_unknown_tool() {
+    let mut p=RepositoryBuildPlan{workflow:"local.yml".into(),runner_label:"my-review".into(),tools:vec!["git".into(),"go".into()],wix_version:None,performance_input:true};
+    assert!(valid_plan(&p));
+    p.workflow="../evil.yml".into(); assert!(!valid_plan(&p));
+    p.workflow="local.yml".into();p.tools.push("arbitrary.package".into());assert!(!valid_plan(&p));
+    p.tools.pop();p.runner_label="self-hosted".into();assert!(!valid_plan(&p));
+}

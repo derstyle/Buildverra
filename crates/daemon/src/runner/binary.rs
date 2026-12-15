@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use tokio::sync::Mutex;
 
 #[cfg(test)]
@@ -7,6 +8,9 @@ use crate::platform::process::run_script;
 
 /// Global lock to prevent concurrent downloads/extractions of the runner binary.
 static DOWNLOAD_LOCK: Mutex<()> = Mutex::const_new(());
+// The public release version is shared across authenticated lookups for this daemon.
+static LATEST_VERSION: Mutex<Option<(Instant, String)>> = Mutex::const_new(None);
+const VERSION_TTL: Duration = Duration::from_secs(300);
 
 /// Constructs the GitHub Actions runner download URL for the given version, OS, and architecture.
 pub fn runner_download_url(version: &str, os: &str, arch: &str) -> String {
@@ -35,8 +39,17 @@ pub fn detect_platform() -> (&'static str, &'static str) {
 
 /// Fetches the latest GitHub Actions runner version from the GitHub releases API.
 /// Returns the version string without the "v" prefix (e.g., "2.321.0").
-pub async fn get_latest_runner_version() -> Result<String> {
-    let octocrab = octocrab::instance();
+pub async fn get_latest_runner_version(auth_token: &str) -> Result<String> {
+    let mut cached = LATEST_VERSION.lock().await;
+    if let Some((checked, version)) = cached.as_ref() {
+        if checked.elapsed() < VERSION_TTL {
+            return Ok(version.clone());
+        }
+    }
+    let octocrab = octocrab::Octocrab::builder()
+        .personal_token(auth_token.to_owned())
+        .build()
+        .context("Failed to initialize authenticated release lookup")?;
     let release = octocrab
         .repos("actions", "runner")
         .releases()
@@ -46,6 +59,7 @@ pub async fn get_latest_runner_version() -> Result<String> {
 
     let tag = release.tag_name;
     let version = tag.strip_prefix('v').unwrap_or(&tag).to_string();
+    *cached = Some((Instant::now(), version.clone()));
     Ok(version)
 }
 
@@ -53,9 +67,9 @@ pub async fn get_latest_runner_version() -> Result<String> {
 /// If `cache_dir/runner-{version}/run.sh` (or `run.cmd` on Windows) already exists, returns early.
 /// Otherwise downloads the archive, extracts it, and cleans up.
 /// Returns the path to the versioned runner directory.
-pub async fn ensure_runner_binary(cache_dir: &Path) -> Result<PathBuf> {
+pub async fn ensure_runner_binary(cache_dir: &Path, auth_token: &str) -> Result<PathBuf> {
     let (os, arch) = detect_platform();
-    let version = get_latest_runner_version()
+    let version = get_latest_runner_version(auth_token)
         .await
         .context("Failed to determine latest runner version")?;
     let runner_dir = cache_dir.join(format!("runner-{version}"));
@@ -70,8 +84,8 @@ pub async fn ensure_runner_binary(cache_dir: &Path) -> Result<PathBuf> {
 /// macOS/Windows, runs a Linux kernel and needs the Linux runner build.
 /// Cached under a distinct `runner-{version}-linux-{arch}` directory so it
 /// never collides with (or reuses) the host-native cache entry.
-pub async fn ensure_runner_binary_for_container(cache_dir: &Path, arch: &str) -> Result<PathBuf> {
-    let version = get_latest_runner_version()
+pub async fn ensure_runner_binary_for_container(cache_dir: &Path, arch: &str, auth_token: &str) -> Result<PathBuf> {
+    let version = get_latest_runner_version(auth_token)
         .await
         .context("Failed to determine latest runner version")?;
     let runner_dir = cache_dir.join(format!("runner-{version}-linux-{arch}"));

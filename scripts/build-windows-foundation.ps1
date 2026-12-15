@@ -278,13 +278,25 @@ print("Buildverra product and runtime namespace prepared.")
 '@
 $branding | python -
 if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
+    # Keep compiler targets per station/runner and toolchain. Source checkout stays disposable.
+    $workspaceTarget = Join-Path $root 'target'
+    $desktopTarget = Join-Path $root 'apps/desktop/src-tauri/target'
+    if ($env:BUILDVERRA_CACHE_ROOT) {
+        $cacheRoot = [IO.Path]::GetFullPath($env:BUILDVERRA_CACHE_ROOT)
+        $workspaceTarget = Join-Path $cacheRoot 'workspace-target'
+        $desktopTarget = Join-Path $cacheRoot 'desktop-target'
+        New-Item -ItemType Directory -Force -Path $workspaceTarget,$desktopTarget | Out-Null
+        Write-Host "Compiler cache: $cacheRoot"
+    }
+    $env:CARGO_TARGET_DIR = $workspaceTarget
     Invoke-Checked cargo @('test','--workspace','--locked')
     Invoke-Checked cargo @('build','--release','--locked','-p','buildverrad','-p','buildverra')
     $sidecar = Join-Path $root 'apps/desktop/src-tauri/binaries'
     New-Item -ItemType Directory -Force -Path $sidecar | Out-Null
-    Copy-Item 'target/release/buildverrad.exe' (Join-Path $sidecar 'buildverrad-x86_64-pc-windows-msvc.exe') -Force
+    Copy-Item (Join-Path $workspaceTarget 'release/buildverrad.exe') (Join-Path $sidecar 'buildverrad-x86_64-pc-windows-msvc.exe') -Force
     Push-Location (Join-Path $root 'apps/desktop')
     try {
+        $env:CARGO_TARGET_DIR = $desktopTarget
         Invoke-Checked npm.cmd @('ci')
         $logo = Join-Path $root 'docs/hero.svg'
         $svg = (Get-Content -Raw -LiteralPath $logo).Replace('viewBox="0 0 512 512"', 'width="512" height="512" viewBox="0 0 512 512"')
@@ -341,13 +353,13 @@ if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
         Invoke-Checked npm.cmd @('run','test')
         Invoke-Checked npm.cmd @('run','tauri','--','build','--bundles','msi')
     } finally { Pop-Location }
-    $msiRoot = Join-Path $root 'apps/desktop/src-tauri/target/release/bundle/msi'
-    $msis = @(Get-ChildItem -LiteralPath $msiRoot -Filter '*.msi' -File)
+    $msiRoot = Join-Path $desktopTarget 'release/bundle/msi'
+    $msis = @(Get-ChildItem -LiteralPath $msiRoot -Filter 'Buildverra_0.0.7_x64_en-US.msi' -File)
     if ($msis.Count -ne 1 -or $msis[0].Name -notlike 'Buildverra_0.0.7*') { throw 'Expected exactly one branded Buildverra 0.0.7 MSI.' }
     $out = Join-Path $root 'buildverra-foundation-output'
     New-Item -ItemType Directory -Force -Path $out | Out-Null
     Copy-Item $msis[0].FullName $out -Force
-    Copy-Item 'target/release/buildverra.exe','target/release/buildverrad.exe','LICENSE' $out -Force
+    Copy-Item (Join-Path $workspaceTarget 'release/buildverra.exe'),(Join-Path $workspaceTarget 'release/buildverrad.exe'),'LICENSE' $out -Force
     Get-ChildItem -LiteralPath $out -File | Where-Object Name -ne 'SHA256SUMS.txt' | ForEach-Object {
         "$((Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
     } | Set-Content -Encoding ascii (Join-Path $out 'SHA256SUMS.txt')

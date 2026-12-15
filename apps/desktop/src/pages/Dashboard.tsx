@@ -1,3 +1,4 @@
+import { ResourceMonitor } from "../components/ResourceMonitor";
 import { useMemo, useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
 import type { RunnersContextType } from "../hooks/useRunners";
@@ -151,6 +152,8 @@ export function Dashboard() {
         <StatsCard label="Busy" value={busy} color="var(--accent-yellow)" />
         <StatsCard label="Avg CPU" value={`${avgCpu.toFixed(1)}%`} color="var(--accent-blue)" />
       </div>
+
+      <ResourceMonitor metrics={metrics} />
 
       <RunnerTable
         runners={filtered}

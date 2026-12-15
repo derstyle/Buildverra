@@ -1,3 +1,4 @@
+import { ProcessActivity } from "../components/ProcessActivity";
 import { ThermalPanel } from "../components/ThermalMonitor";
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, Link, useOutletContext } from "react-router-dom";
@@ -171,36 +172,6 @@ function StatusPill({ state, currentJob }: { state: string; currentJob?: string 
         }}
       />
       {label}
-    </div>
-  );
-}
-
-function JobProgressBar({
-  jobStartedAt,
-  currentStep,
-}: {
-  jobStartedAt?: string;
-  currentStep?: string;
-}) {
-  const [, setTick] = useState(0);
-  useEffect(() => {
-    const interval = setInterval(() => setTick((t) => t + 1), 1000);
-    return () => clearInterval(interval);
-  }, []);
-  const started = jobStartedAt ? Date.parse(jobStartedAt) : NaN;
-  const seconds = Number.isFinite(started) ? Math.max(0, Math.floor((Date.now() - started) / 1000)) : null;
-  const elapsed = seconds === null ? "—" : Math.floor(seconds / 60) + "m " + String(seconds % 60).padStart(2, "0") + "s";
-  return (
-    <div style={{ minHeight: 44 }}>
-      <div role="status" aria-label="Build active, completion unknown" style={{display:"flex",alignItems:"center",gap:6,color:"var(--accent-blue)",height:18}}>
-        <style>{`@keyframes bv-signal { 0%,100% { opacity:.22 } 50% {opacity:1} } @media (prefers-reduced-motion: reduce) { .bv-signal {animation:none!important;opacity:1} }`}</style>
-        {[0,1,2,3,4,5,6,7].map(i=><span key={i} className="bv-signal" aria-hidden="true" style={{width:7,height:7,borderRadius:2,background:"currentColor",animation:"bv-signal 1.6s ease-in-out infinite",animationDelay:`${i*0.14}s`}}/>)}
-        <span style={{fontSize:11,letterSpacing:1,marginLeft:5}}>PROCESS ACTIVE</span>
-      </div>
-      <div className="text-muted" style={{ fontSize: 11, marginTop: 6, display: "flex", gap: 8, justifyContent: "space-between" }}>
-        <span title={currentStep} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentStep || "Build active · waiting for step details"}</span>
-        <span style={{ flexShrink: 0 }}>{elapsed} elapsed</span>
-      </div>
     </div>
   );
 }
@@ -615,7 +586,7 @@ export function RunnerDetail() {
                       )}
                     </div>
                   )}
-                  <JobProgressBar
+                  <ProcessActivity
                     currentStep={steps.find(s => s.status === "running")?.name}
                     jobStartedAt={runner.job_started_at ?? undefined}
                   />

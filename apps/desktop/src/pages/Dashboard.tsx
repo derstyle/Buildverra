@@ -1,4 +1,3 @@
-import { TimerModeControl } from "../components/ProcessActivity";
 import { ThermalPanel } from "../components/ThermalMonitor";
 import { ResourceMonitor } from "../components/ResourceMonitor";
 import { useMemo, useState } from "react";
@@ -166,7 +165,6 @@ export function Dashboard() {
         <div><ThermalPanel /></div>
       </div>
 
-      <div style={{display:"flex",justifyContent:"flex-end",marginBottom:6}}><TimerModeControl /></div>
       <RunnerTable
         runners={filtered}
         onStart={startRunner}

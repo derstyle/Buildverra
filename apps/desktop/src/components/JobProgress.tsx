@@ -91,7 +91,7 @@ export function JobProgress({
   }, [expandedStep, stepLogs]);
 
   const completedCount = steps.filter(
-    (s) => s.status === "succeeded" || s.status === "failed" || s.status === "skipped",
+    (s) => s.status === "succeeded" || s.status === "failed" || s.status === "skipped" || s.status === "cancelled",
   ).length;
 
   return (
@@ -142,7 +142,7 @@ export function JobProgress({
               fontWeight: 500,
             }}
           >
-            {completedCount}/{stepsDiscovered} steps
+            {completedCount}/{stepsDiscovered} discovered steps
           </span>
         </div>
       </div>
@@ -275,7 +275,7 @@ export function JobProgress({
                   >
                     {logs === undefined ? (
                       <span style={{ color: "var(--text-secondary)", fontStyle: "italic" }}>
-                        Fetching logs...
+                        Full job logs are available through GitHub after completion. Live step status is local.
                       </span>
                     ) : logs.length === 0 ? (
                       <span style={{ color: "var(--text-secondary)", fontStyle: "italic" }}>

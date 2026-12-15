@@ -1,4 +1,4 @@
-# Build Buildverra Developer Preview 0.0.8 from the HomeRun 0.9.1 foundation.
+# Build Buildverra Developer Preview 0.0.9 from the HomeRun 0.9.1 foundation.
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
@@ -67,14 +67,14 @@ for name in tracked:
 cfg_path = root / "apps/desktop/src-tauri/tauri.conf.json"
 cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
 cfg["productName"] = "Buildverra"
-cfg["version"] = "0.0.8"
+cfg["version"] = "0.0.9"
 cfg["identifier"] = "com.dampfradlabs.buildverra"
 cfg["bundle"]["copyright"] = "Copyright 2026 aGallea (HomeRun); Buildverra modifications by dampfrad-LABS"
 cfg["bundle"]["publisher"] = "dampfrad-LABS"
 cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 # Product-facing About version is the preview version; inherited engine stays 0.9.1.
 p = root / "apps/desktop/src-tauri/src/lib.rs"
-s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.8 (Developer Preview)".into()),')
+s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.9 (Developer Preview)".into()),')
 s = s.replace('"com.buildverra.app"', '"com.dampfradlabs.buildverra"')
 s = s.replace('© 2026 HomeRun contributors', '© 2026 aGallea (HomeRun); Buildverra by dampfrad-LABS')
 s = s.replace('Manage GitHub Actions self-hosted runners', 'Based on HomeRun 0.9.1 by aGallea. Thank you for the open-source foundation.')
@@ -292,7 +292,9 @@ if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
         Write-Host "Compiler cache: $cacheRoot"
     }
     $env:CARGO_TARGET_DIR = $workspaceTarget
+    Write-Host 'Build phase: Rust workspace tests'
     Invoke-Checked cargo @('test','--workspace','--locked')
+    Write-Host 'Build phase: Rust daemon and CLI release compilation'
     Invoke-Checked cargo @('build','--release','--locked','-p','buildverrad','-p','buildverra')
     $sidecar = Join-Path $root 'apps/desktop/src-tauri/binaries'
     New-Item -ItemType Directory -Force -Path $sidecar | Out-Null
@@ -300,7 +302,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
     Push-Location (Join-Path $root 'apps/desktop')
     try {
         $env:CARGO_TARGET_DIR = $desktopTarget
-        Invoke-Checked npm.cmd @('ci')
+        Write-Host 'Build phase: frontend dependencies (reuse npm cache)'
+        Invoke-Checked npm.cmd @('ci','--prefer-offline')
         $logo = Join-Path $root 'docs/hero.svg'
         $svg = (Get-Content -Raw -LiteralPath $logo).Replace('viewBox="0 0 512 512"', 'width="512" height="512" viewBox="0 0 512 512"')
         $iconInput = Join-Path (Get-Location).Path 'buildverra-icon.svg'
@@ -353,12 +356,14 @@ if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
         Get-ChildItem 'src-tauri/resources/notifications' -Filter '*.png' -File | ForEach-Object {
             Copy-Item 'src-tauri/icons/128x128.png' $_.FullName -Force
         }
+        Write-Host 'Build phase: frontend tests'
         Invoke-Checked npm.cmd @('run','test')
+        Write-Host 'Build phase: desktop compilation and MSI packaging'
         Invoke-Checked npm.cmd @('run','tauri','--','build','--bundles','msi')
     } finally { Pop-Location }
     $msiRoot = Join-Path $desktopTarget 'release/bundle/msi'
-    $msis = @(Get-ChildItem -LiteralPath $msiRoot -Filter 'Buildverra_0.0.8_x64_en-US.msi' -File)
-    if ($msis.Count -ne 1 -or $msis[0].Name -notlike 'Buildverra_0.0.8*') { throw 'Expected exactly one branded Buildverra 0.0.8 MSI.' }
+    $msis = @(Get-ChildItem -LiteralPath $msiRoot -Filter 'Buildverra_0.0.9_x64_en-US.msi' -File)
+    if ($msis.Count -ne 1 -or $msis[0].Name -notlike 'Buildverra_0.0.9*') { throw 'Expected exactly one branded Buildverra 0.0.9 MSI.' }
     $out = Join-Path $root 'buildverra-foundation-output'
     New-Item -ItemType Directory -Force -Path $out | Out-Null
     Copy-Item $msis[0].FullName $out -Force

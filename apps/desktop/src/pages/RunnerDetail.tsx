@@ -173,54 +173,29 @@ function StatusPill({ state, currentJob }: { state: string; currentJob?: string 
 }
 
 function JobProgressBar({
-  estimatedDurationSecs,
   jobStartedAt,
+  currentStep,
 }: {
-  estimatedDurationSecs?: number;
   jobStartedAt?: string;
+  currentStep?: string;
 }) {
   const [, setTick] = useState(0);
-
   useEffect(() => {
     const interval = setInterval(() => setTick((t) => t + 1), 1000);
     return () => clearInterval(interval);
   }, []);
-
-  if (estimatedDurationSecs == null || jobStartedAt == null) {
-    return (
-      <div className="glow-bar-track">
+  const started = jobStartedAt ? Date.parse(jobStartedAt) : NaN;
+  const seconds = Number.isFinite(started) ? Math.max(0, Math.floor((Date.now() - started) / 1000)) : null;
+  const elapsed = seconds === null ? "—" : Math.floor(seconds / 60) + "m " + String(seconds % 60).padStart(2, "0") + "s";
+  return (
+    <div style={{ minHeight: 44 }}>
+      <div className="glow-bar-track" role="progressbar" aria-label="Build active, completion unknown">
         <div className="glow-bar-fill-indeterminate" />
       </div>
-    );
-  }
-
-  const elapsedSecs = (Date.now() - new Date(jobStartedAt).getTime()) / 1000;
-  const progress = Math.min(elapsedSecs / estimatedDurationSecs, 0.99);
-  const percent = Math.round(progress * 100);
-  const exceeding = elapsedSecs > estimatedDurationSecs;
-  const significantlyExceeding = elapsedSecs > estimatedDurationSecs + 5;
-
-  return (
-    <div>
-      <div className="glow-bar-track">
-        <div
-          className="glow-bar-fill"
-          style={{
-            width: `${percent}%`,
-            background: exceeding ? "var(--accent-yellow)" : "var(--accent-blue)",
-            boxShadow: exceeding
-              ? "0 0 8px rgba(210, 153, 34, 0.8)"
-              : "0 0 8px rgba(59, 130, 246, 0.8)",
-          }}
-        />
+      <div className="text-muted" style={{ fontSize: 11, marginTop: 6, display: "flex", gap: 8, justifyContent: "space-between" }}>
+        <span title={currentStep} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentStep || "Waiting for step details"}</span>
+        <span style={{ flexShrink: 0 }}>{elapsed} elapsed</span>
       </div>
-      {significantlyExceeding && (
-        <span
-          style={{ fontSize: 11, color: "var(--accent-yellow)", marginTop: 2, display: "block" }}
-        >
-          taking longer than usual
-        </span>
-      )}
     </div>
   );
 }
@@ -632,7 +607,7 @@ export function RunnerDetail() {
                     </div>
                   )}
                   <JobProgressBar
-                    estimatedDurationSecs={runner.estimated_job_duration_secs ?? undefined}
+                    currentStep={steps.find(s => s.status === "running")?.name}
                     jobStartedAt={runner.job_started_at ?? undefined}
                   />
                 </div>

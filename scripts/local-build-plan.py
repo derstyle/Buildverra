@@ -78,6 +78,8 @@ def plan(profile, root, env_file):
     print(f"Profile: {profile}; logical processors: {logical}; available RAM: {memory/GIB:.1f} GiB")
     print(f"Cargo parallel jobs: {jobs}; cache: {'present' if warm else 'cold'}")
     print(f"Cache directory: {cache}")
+    print("Cache presence is not a cache-hit measurement. Cargo validates fingerprints before reuse.")
+    print("No cache cleanup or tool installation is performed by this build.")
     cache.mkdir(parents=True, exist_ok=True)
     with env_file.open("a", encoding="utf-8") as file:
         file.write(f"BUILDVERRA_CACHE_ROOT={cache}\nCARGO_BUILD_JOBS={jobs}\nRUST_TEST_THREADS={jobs}\n")

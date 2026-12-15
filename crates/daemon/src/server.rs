@@ -80,6 +80,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/auth/device/poll", post(api::auth::poll_device_flow))
         .route("/repos", get(api::repos::list_repos))
         .route("/repos/{owner}/{repo}/profile", get(api::repos::project_profile))
+        .route("/repos/{owner}/{repo}/build-plan", get(api::repos::repository_build_plan).post(api::repos::repository_build_dispatch))
         .route("/lab/build", get(api::repos::lab_build_status).post(api::repos::lab_build_dispatch))
         .route(
             "/runners",

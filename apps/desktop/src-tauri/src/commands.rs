@@ -624,3 +624,13 @@ pub async fn detect_project_profile(state: State<'_, AppState>, owner: String, r
     let body = client.request("GET",&format!("/repos/{owner}/{repo}/profile"),None).await?;
     serde_json::from_str(&body).map_err(|e|e.to_string())
 }
+
+#[tauri::command]
+pub async fn repository_build_plan(state: State<'_, AppState>, owner: String, repo: String, request: Option<serde_json::Value>) -> Result<serde_json::Value,String> {
+    let safe = |s: &str| !s.is_empty() && s.len() <= 100 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b,b'-'|b'_'|b'.')) && s != "." && s != "..";
+    if !safe(&owner)||!safe(&repo) { return Err("Invalid repository".into()); }
+    let client=state.client.lock().await.clone_connection();
+    let method=if request.is_some() {"POST"} else {"GET"};
+    let body=client.request(method,&format!("/repos/{owner}/{repo}/build-plan"),request.map(|r|r.to_string())).await?;
+    serde_json::from_str(&body).map_err(|e|e.to_string())
+}

@@ -22,6 +22,9 @@ interface RunnerTableProps {
   onDeleteGroup: (groupId: string) => void;
   onScaleGroup: (groupId: string, count: number) => void;
   metrics?: Map<string, number>;
+  memory?: Map<string, number>;
+  layout?: "cards" | "list";
+  stale?: boolean;
   forceExpandedGroups?: Set<string>;
   pendingActions?: Set<string>;
   readOnly?: boolean;
@@ -100,6 +103,9 @@ export function RunnerTable({
   onDeleteGroup,
   onScaleGroup,
   metrics,
+  memory,
+  layout = "cards",
+  stale = false,
   forceExpandedGroups,
   pendingActions,
   readOnly = false,
@@ -202,7 +208,8 @@ export function RunnerTable({
                   <RunnerRow
                     key={runner.config.id}
                     runner={runner}
-                    cpuValue={metrics?.get(runner.config.id)}
+                    cpuValue={stale?undefined:metrics?.get(runner.config.id)}
+                    stale={stale}
                     loading={rowLoading}
                     readOnly={readOnly}
                     indented
@@ -220,11 +227,15 @@ export function RunnerTable({
       })}
 
       {/* Solo runners */}
+      <div style={{display:"grid",gridTemplateColumns:layout==="cards"?"repeat(auto-fill,minmax(min(100%, 340px),1fr))":"minmax(0,1fr)",gap:10}}>
       {soloRunners.map((runner) => (
         <RunnerRow
           key={runner.config.id}
           runner={runner}
-          cpuValue={metrics?.get(runner.config.id)}
+          cpuValue={stale?undefined:metrics?.get(runner.config.id)}
+          memoryBytes={stale?undefined:memory?.get(runner.config.id)}
+          stale={stale}
+          cardLayout={layout==="cards"}
           loading={pendingActions?.has(runner.config.id)}
           readOnly={readOnly}
           onStart={onStart}
@@ -234,6 +245,7 @@ export function RunnerTable({
           onClick={() => navigate(`/runners/${runner.config.id}`)}
         />
       ))}
+      </div>
     </div>
   );
 }
@@ -307,6 +319,9 @@ function LastJobSummary({ runner }: { runner: RunnerInfo }) {
 function RunnerRow({
   runner,
   cpuValue,
+  memoryBytes,
+  stale=false,
+  cardLayout=false,
   loading,
   readOnly,
   indented,
@@ -319,6 +334,9 @@ function RunnerRow({
 }: {
   runner: RunnerInfo;
   cpuValue?: number;
+  memoryBytes?: number;
+  stale?: boolean;
+  cardLayout?: boolean;
   loading?: boolean;
   readOnly: boolean;
   indented?: boolean;
@@ -329,6 +347,23 @@ function RunnerRow({
   onDelete: (id: string) => void;
   onClick: () => void;
 }) {
+  const ram = memoryBytes == null ? "—" : memoryBytes >= 1073741824 ? (memoryBytes/1073741824).toFixed(1)+" GB" : Math.round(memoryBytes/1048576)+" MB";
+  if(cardLayout) return <article className="card" style={{padding:14,minWidth:0,display:"flex",flexDirection:"column",gap:10,borderColor:runner.state==="busy"&&!stale?"var(--accent-blue)":undefined}}>
+    <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}>
+      <button type="button" className="font-mono" style={{background:"none",border:0,padding:0,color:"var(--text-primary)",fontSize:15,fontWeight:600,textAlign:"left",cursor:"pointer",overflowWrap:"anywhere"}} onClick={onClick}>{runner.config.name} ↗</button>
+      {stale?<span className="text-muted">Last known: {runner.state}</span>:<StatusBadge state={runner.state}/>}
+    </div>
+    <div className="text-muted" style={{fontSize:12,overflowWrap:"anywhere"}}>{runner.config.repo_owner}/{runner.config.repo_name} {runner.config.mode==="container"&&<DockerBadge/>}{runner.config.mode==="service"&&<SvcBadge/>}</div>
+    <div style={{minHeight:50,display:"grid",gap:5}}>
+      {runner.state==="busy"?<><div style={{fontSize:13,overflowWrap:"anywhere"}}>{runner.current_job||"Current job"}</div><ProcessActivity compact jobStartedAt={runner.job_started_at} stale={stale}/></>:runner.last_completed_job?<LastJobSummary runner={runner}/>:<span className="text-muted" style={{fontSize:12}}>No completed job</span>}
+      {runner.error_message&&<div role="status" title={runner.error_message} style={{color:"var(--accent-red)",fontSize:12,overflowWrap:"anywhere"}}>{runner.error_message}</div>}
+    </div>
+    <div style={{borderTop:"1px solid var(--border)",paddingTop:9,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:"auto"}}>
+      <span className="text-muted" title="Runner process-tree CPU share of host" style={{display:"inline-flex",alignItems:"center",gap:5,fontSize:12}}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>CPU <strong>{cpuValue==null?"—":cpuValue.toFixed(1)+"%"}</strong></span>
+      <span className="text-muted" style={{display:"inline-flex",alignItems:"center",gap:5,fontSize:12}} title="Runner process-tree RAM"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="2" y="6" width="20" height="11" rx="2"/><path d="M6 9v5m4-5v5m4-5v5m4-5v5M6 17v3m4-3v3m4-3v3m4-3v3"/></svg>RAM <strong>{ram}</strong></span>
+      <div style={{marginLeft:"auto"}}><RunnerActions runner={runner} onStart={onStart} onStop={onStop} onRestart={onRestart} onDelete={onDelete} loading={loading} readOnly={readOnly||stale}/></div>
+    </div>
+  </article>;
   return (
     <div
       className={`runner-row ${indented ? "runner-row-indented" : ""}`}
@@ -399,7 +434,7 @@ function RunnerRow({
         </div>
         <div className="runner-col-actions" onClick={(e) => e.stopPropagation()}>
           {runner.state === "busy" ? (
-            <div style={{flex:"1 1 155px",minWidth:0}}><ProcessActivity compact jobStartedAt={runner.job_started_at}/></div>
+            <div style={{flex:"1 1 155px",minWidth:0}}><ProcessActivity compact jobStartedAt={runner.job_started_at} stale={stale}/></div>
           ) : <LastJobSummary runner={runner} />}
           <CpuValue value={cpuValue} />
           <RunnerActions

@@ -23,6 +23,12 @@ Two successful local 0.07 builds on the same eight-logical-processor Windows wor
 
 Indie developers should be able to ship software without paying for compute they already own. Turn an existing PC into a build station, reuse compiler work, keep finished packages locally and spend your budget where it matters. Buildverra itself is MIT-licensed and free to use, including commercially. Hardware, electricity and any third-party services still have costs.
 
+## Development milestone — 0.10 built locally
+
+**9m 06s · 578 tests passed · verified Windows MSI · zero Actions artifact upload.**
+
+On 15 December 2026 the same private Windows station successfully built 0.08 (32:55, 575 tests), 0.09 (11:10, 575 tests) and 0.10 (9:06, 578 tests). These are different source revisions, not a controlled cache benchmark. The earlier 0.07 cold/warm comparison remains our controlled measurement. Version 0.10 has passed the build and archive checks; installation and in-app workflow acceptance are still pending. [0.10 developer source](https://github.com/derstyle/Buildverra/tree/4b7e3ead16d5521739837cfb8c0d826b794f5cb4). No public MSI release yet.
+
 ## Give it a try
 
 **[Download the tested 0.07 source ZIP](https://github.com/derstyle/Buildverra/archive/b9925b22746a772536430e10e7c0c6f14c33f1d0.zip)** or check [Windows releases](https://github.com/derstyle/Buildverra/releases). A native MSI has been built and installed in our Lab; the downloadable public MSI has not yet been published. The ZIP is source code, not an installer. To build it yourself, use an existing compatible Windows Rust/MSVC, Node/npm, Python, Git and PowerShell 7 environment. The build script requires a Git checkout (the source ZIP is for inspection):
@@ -75,7 +81,9 @@ Our first Python package completed all seven tests and checksum verification, bu
 | [0.07 Self-Optimizing](https://github.com/derstyle/Buildverra/tree/dev/self-optimizing-007) | Installed and successful cold/warm self-builds; fixed-size CPU view, local timestamps, local cache, disk checks and resource presets |
 | Integrated first-run tool setup | Planned |
 | Warm-cache benchmark | Verified: 36:48 → 9:22 |
-| [0.08 Job Results](https://github.com/derstyle/Buildverra/tree/dev/job-results-008) | Candidate, validation pending |
+| [0.08 Job Results](https://github.com/derstyle/Buildverra/tree/dev/job-results-008) | Built and installed internally; package recognition incomplete |
+| [0.09 Quality](https://github.com/derstyle/Buildverra/tree/dev/quality-performance-009) | Built in 11:10, 575 tests passed; installed internally |
+| [0.10 Workflow](https://github.com/derstyle/Buildverra/tree/4b7e3ead16d5521739837cfb8c0d826b794f5cb4) | Built in 9:06, 578 tests passed; installation and live acceptance pending |
 | Two-runner stress test | Planned |
 | Signed public distribution | Not available yet |
 

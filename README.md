@@ -9,9 +9,11 @@ Your hardware. Your builds. Your files.
 
 **Free & open source · Built for indie developers and small teams · Windows x64**
 
-[**Download source ZIP — 0.07**](https://github.com/derstyle/Buildverra/archive/b9925b22746a772536430e10e7c0c6f14c33f1d0.zip) · [Windows releases](https://github.com/derstyle/Buildverra/releases) · [Website (EN)](https://derstyle.github.io/Buildverra/) · [Deutsch](https://derstyle.github.io/Buildverra/de.html) · [Developer preview 0.17](https://github.com/derstyle/Buildverra/tree/54022c3cf7a36aff9c1d41659bef579e364839f3) · [0.19 candidate](https://github.com/derstyle/Buildverra/tree/0d6dc2f6d61edaa84b1617ec4c53319ec00d88aa) · [MIT license](LICENSE)
+[**Product website & Windows download status**](https://dampfrad-labs.dampfrad-labs.workers.dev/en/buildverra/#download) · [Deutsch](https://dampfrad-labs.dampfrad-labs.workers.dev/buildverra/) · [Windows releases](https://github.com/derstyle/Buildverra/releases) · [Developer source 0.0.20](https://github.com/derstyle/Buildverra/tree/a7684abff36de10f8ca5257ea42e3a65bec909e3)
 
 </div>
+
+**Looking for the app, not the code?** [Visit the Buildverra product page](https://dampfrad-labs.dampfrad-labs.workers.dev/buildverra/). The public Windows MSI is pending; GitHub releases will host the verified installer when approved. A source ZIP is not an installer.
 
 > **15 December 2026 — Buildverra built its own successor.** Version 0.05 dispatched a native Windows build of version 0.06 on an ordinary eight-logical-processor development workstation. The resulting MSI was verified, archived locally and installed. This is a working developer preview, not a production-ready public release.
 
@@ -25,14 +27,15 @@ Indie developers should be able to ship software without paying for compute they
 
 ## Buildverra builds Buildverra — again and again.
 
-**Latest documented internal milestone: 0.0.17, successful native Windows self-build in 10m 02s.**
+**Latest documented internal milestone: 0.0.19, successful native Windows self-build in 19m 44s.**
 
 | Developer preview | Observed local build time | Status |
 | --- | ---: | --- |
 | 0.0.14 | 9m 28s | Successful self-build |
 | 0.0.16 | 17m 41s | Successful self-build and installed preview |
 | 0.0.17 | 10m 02s | Successful self-build; compact resource and thermal workspace observed |
-| 0.0.19 | — | [Candidate source](https://github.com/derstyle/Buildverra/tree/0d6dc2f6d61edaa84b1617ec4c53319ec00d88aa); Windows acceptance pending |
+| 0.0.19 | 19m 44s | Successful self-build and installed internally; sensor integration still under test |
+| 0.0.20 | — | [Current candidate source](https://github.com/derstyle/Buildverra/tree/a7684abff36de10f8ca5257ea42e3a65bec909e3); Windows acceptance pending |
 
 Observed on 15 December 2026 in our internal Windows Lab. These are different source revisions, not a controlled performance comparison. Earlier 0.10 passed 578 tests in 9m 06s; our controlled 0.07 cold/warm-cache measurement remains separate.
 
@@ -42,7 +45,7 @@ Observed on 15 December 2026 in our internal Windows Lab. These are different so
 
 ## Give it a try
 
-**[Download the tested 0.07 source ZIP](https://github.com/derstyle/Buildverra/archive/b9925b22746a772536430e10e7c0c6f14c33f1d0.zip)** or check [Windows releases](https://github.com/derstyle/Buildverra/releases). A native MSI has been built and installed in our Lab; the downloadable public MSI has not yet been published. The ZIP is source code, not an installer. To build it yourself, use an existing compatible Windows Rust/MSVC, Node/npm, Python, Git and PowerShell 7 environment. The build script requires a Git checkout (the source ZIP is for inspection):
+**Developer instructions:** [Download the tested 0.07 source ZIP](https://github.com/derstyle/Buildverra/archive/b9925b22746a772536430e10e7c0c6f14c33f1d0.zip)** or check [Windows releases](https://github.com/derstyle/Buildverra/releases). A native MSI has been built and installed in our Lab; the downloadable public MSI has not yet been published. The ZIP is source code, not an installer. To build it yourself, use an existing compatible Windows Rust/MSVC, Node/npm, Python, Git and PowerShell 7 environment. The build script requires a Git checkout (the source ZIP is for inspection):
 
 ```powershell
 git clone https://github.com/derstyle/Buildverra.git
@@ -96,7 +99,8 @@ Our first Python package completed all seven tests and checksum verification, bu
 | [0.09 Quality](https://github.com/derstyle/Buildverra/tree/dev/quality-performance-009) | Built in 11:10, 575 tests passed; installed internally |
 | [0.10 Workflow](https://github.com/derstyle/Buildverra/tree/4b7e3ead16d5521739837cfb8c0d826b794f5cb4) | Built in 9:06, 578 tests passed; installation and live acceptance pending |
 | 0.0.17 Focus UX | Local self-build succeeded in 10:02; resource and thermal panels observed |
-| 0.0.18 / 0.0.19 | Development candidates; prominent live clock, compact status and one-click update work; acceptance pending |
+| 0.0.18 / 0.0.19 | Internal previews; 0.0.19 self-build succeeded; update and sensor acceptance still open |
+| [0.0.20 Runner Cockpit](https://github.com/derstyle/Buildverra/tree/a7684abff36de10f8ca5257ea42e3a65bec909e3) | Developer candidate, cards and local thermal bridge; acceptance pending |
 | Two-runner stress test | Open: prior Postverra job failed; reliable parallel operation not yet established |
 | Signed public distribution | Not available yet |
 

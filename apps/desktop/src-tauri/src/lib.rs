@@ -1,4 +1,5 @@
 mod client;
+mod environment;
 mod commands;
 mod tray;
 mod window;
@@ -187,6 +188,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             commands::health_check,
+            environment::inspect_build_environment,
+            environment::open_build_tool_installer,
             commands::daemon_available,
             commands::start_daemon,
             commands::stop_daemon,

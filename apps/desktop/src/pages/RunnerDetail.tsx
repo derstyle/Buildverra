@@ -1,4 +1,4 @@
-import { ProcessActivity } from "../components/ProcessActivity";
+import { ProcessActivity, TimerModeControl } from "../components/ProcessActivity";
 import { ThermalPanel } from "../components/ThermalMonitor";
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate, Link, useOutletContext } from "react-router-dom";
@@ -372,6 +372,7 @@ export function RunnerDetail() {
         </div>
         <div className="flex items-center gap-16">
           {config.mode === "container" && <DockerBadge />}
+          <TimerModeControl />
           <ThermalPanel compact />
           <StatusPill state={state} currentJob={current_job} />
           {uptime_secs != null && (

@@ -119,7 +119,7 @@ export function Layout() {
           <div role="status" style={{margin:"8px 24px 0",padding:"6px 10px",display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",fontSize:12,border:"1px solid "+(daemonConnected?"var(--accent-yellow)":"var(--accent-red)"),borderRadius:6}}>
             <span style={{color:daemonConnected?"var(--accent-yellow)":"var(--accent-red)"}}>{daemonConnected?"Daemon response delayed":"Daemon connection unavailable"} · Retrying</span>
             <details style={{flex:1,minWidth:100}}><summary style={{cursor:"pointer"}}>Diagnostics</summary><div style={{overflowWrap:"anywhere"}}>{connectionIssue}{startError&&" · "+startError}</div><div>Build state may be stale. Check the job before restarting the daemon.</div></details>
-            {!daemonConnected && <button className="btn btn-secondary" onClick={()=>navigate("/daemon")}>Daemon diagnostics</button>}
+            {!daemonConnected && <><button className="btn btn-secondary" disabled={starting} onClick={()=>void handleStartDaemon()}>{starting?"Connecting…":"Reconnect / start daemon"}</button><button className="btn btn-secondary" onClick={()=>navigate("/daemon")}>Diagnostics</button></>}
           </div>
         )}
         <ThermalProvider><Outlet context={{ ...runnersHook, daemonStarting: starting, handleStartDaemon }} /></ThermalProvider>

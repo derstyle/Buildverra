@@ -1,4 +1,4 @@
-# Build Buildverra Developer Preview 0.0.1 from the HomeRun 0.9.1 foundation.
+# Build Buildverra Developer Preview 0.0.2 from the HomeRun 0.9.1 foundation.
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
@@ -66,20 +66,20 @@ for name in tracked:
 cfg_path = root / "apps/desktop/src-tauri/tauri.conf.json"
 cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
 cfg["productName"] = "Buildverra"
-cfg["version"] = "0.0.1"
+cfg["version"] = "0.0.2"
 cfg["identifier"] = "com.dampfradlabs.buildverra"
 cfg["bundle"]["copyright"] = "Copyright 2026 HomeRun contributors; Buildverra modifications by dampfrad-LABS"
 cfg["bundle"]["publisher"] = "dampfrad-LABS"
 cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 # Product-facing About version is the preview version; inherited engine stays 0.9.1.
 p = root / "apps/desktop/src-tauri/src/lib.rs"
-s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.1 (Developer Preview)".into()),')
+s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.2 (Developer Preview)".into()),')
 s = s.replace('"com.buildverra.app"', '"com.dampfradlabs.buildverra"')
 p.write_text(s, encoding="utf-8")
-# Do not request an authorization through the upstream application's OAuth identity.
+# Use the registered Buildverra public OAuth client ID; no client secret is embedded.
 p = root / "crates/daemon/src/auth/mod.rs"
 s = p.read_text(encoding="utf-8")
-s, n = re.subn(r'const GITHUB_CLIENT_ID: &str = "[^"]+";', 'fn github_client_id() -> Result<String> {\n    std::env::var("BUILDVERRA_GITHUB_CLIENT_ID").ok().filter(|v| !v.trim().is_empty()).ok_or_else(|| anyhow!("Buildverra GitHub OAuth client ID is not configured"))\n}', s)
+s, n = re.subn(r'const GITHUB_CLIENT_ID: &str = "[^"]+";', 'fn github_client_id() -> Result<String> {\n    Ok(std::env::var("BUILDVERRA_GITHUB_CLIENT_ID").ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| "Ov23liqZPwoQWfjatcxq".to_string()))\n}', s)
 if n != 1 or s.count('("client_id", GITHUB_CLIENT_ID)') != 2:
     raise RuntimeError("OAuth source changed; review before packaging")
 s = s.replace('("client_id", GITHUB_CLIENT_ID)', '("client_id", github_client_id()?.as_str())')
@@ -133,7 +133,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
     } finally { Pop-Location }
     $msiRoot = Join-Path $root 'apps/desktop/src-tauri/target/release/bundle/msi'
     $msis = @(Get-ChildItem -LiteralPath $msiRoot -Filter '*.msi' -File)
-    if ($msis.Count -ne 1 -or $msis[0].Name -notlike 'Buildverra_0.0.1*') { throw 'Expected exactly one branded Buildverra 0.0.1 MSI.' }
+    if ($msis.Count -ne 1 -or $msis[0].Name -notlike 'Buildverra_0.0.2*') { throw 'Expected exactly one branded Buildverra 0.0.2 MSI.' }
     $out = Join-Path $root 'buildverra-foundation-output'
     New-Item -ItemType Directory -Force -Path $out | Out-Null
     Copy-Item $msis[0].FullName $out -Force

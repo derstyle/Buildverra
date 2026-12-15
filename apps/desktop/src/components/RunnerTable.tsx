@@ -355,7 +355,7 @@ function RunnerRow({
     </div>
     <div className="text-muted" style={{fontSize:12,overflowWrap:"anywhere"}}>{runner.config.repo_owner}/{runner.config.repo_name} {runner.config.mode==="container"&&<DockerBadge/>}{runner.config.mode==="service"&&<SvcBadge/>}</div>
     <div style={{minHeight:50,display:"grid",gap:5}}>
-      {runner.state==="busy"?<><div style={{fontSize:13,overflowWrap:"anywhere"}}>{runner.current_job||"Current job"}</div><ProcessActivity compact jobStartedAt={runner.job_started_at} stale={stale}/></>:runner.last_completed_job?<LastJobSummary runner={runner}/>:<span className="text-muted" style={{fontSize:12}}>No completed job</span>}
+      {runner.state==="busy"?<><div style={{fontSize:13,overflowWrap:"anywhere"}}>{runner.current_job||"Current job"}</div><ProcessActivity compact jobStartedAt={runner.job_started_at} stale={stale} showTimerControl/></>:runner.last_completed_job?<LastJobSummary runner={runner}/>:<span className="text-muted" style={{fontSize:12}}>No completed job</span>}
       {runner.error_message&&<div role="status" title={runner.error_message} style={{color:"var(--accent-red)",fontSize:12,overflowWrap:"anywhere"}}>{runner.error_message}</div>}
     </div>
     <div style={{borderTop:"1px solid var(--border)",paddingTop:9,display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:"auto"}}>
@@ -434,7 +434,7 @@ function RunnerRow({
         </div>
         <div className="runner-col-actions" onClick={(e) => e.stopPropagation()}>
           {runner.state === "busy" ? (
-            <div style={{flex:"1 1 155px",minWidth:0}}><ProcessActivity compact jobStartedAt={runner.job_started_at} stale={stale}/></div>
+            <div style={{flex:"1 1 155px",minWidth:0}}><ProcessActivity compact jobStartedAt={runner.job_started_at} stale={stale} showTimerControl/></div>
           ) : <LastJobSummary runner={runner} />}
           <CpuValue value={cpuValue} />
           <RunnerActions

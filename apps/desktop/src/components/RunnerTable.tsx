@@ -273,7 +273,7 @@ function LastJobSummary({ runner }: { runner: RunnerInfo }) {
       title={`Last job: ${job.job_name} — ${job.succeeded ? "succeeded" : "failed"} in ${formatDuration(job.duration_secs)}${job.latest_attempt ? ` (re-run ${job.latest_attempt.succeeded ? "succeeded" : "failed"} on ${job.latest_attempt.runner_name})` : ""}`}
     >
       <span style={{ color: iconColor, fontWeight: 700, flexShrink: 0 }}>{icon}</span>
-      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{nameDisplay}</span>
+      <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{nameDisplay} · {job.succeeded ? "Passed" : "Failed"}</span>
       {job.latest_attempt && (
         <>
           <span style={{ flexShrink: 0, opacity: 0.5 }}>&middot;</span>
@@ -356,9 +356,10 @@ function RunnerRow({
               </span>
             )}
             {!indented && runner.config.mode === "service" && <SvcBadge />}
-            <span
+            <button type="button" onClick={e=>{e.stopPropagation();onClick();}} disabled={loading} title={"Open runner: "+runner.config.name}
               className="font-mono"
               style={{
+                background:"none",border:0,padding:0,color:"inherit",cursor:"pointer",textAlign:"left",
                 fontSize: 14,
                 fontWeight: 500,
                 overflow: "hidden",
@@ -367,7 +368,7 @@ function RunnerRow({
               }}
             >
               {runner.config.name}
-            </span>
+            </button>
           </div>
           {(runner.config.mode === "container" || !inGroup) && (
             <div
@@ -398,7 +399,7 @@ function RunnerRow({
         </div>
         <div className="runner-col-actions" onClick={(e) => e.stopPropagation()}>
           {runner.state === "busy" ? (
-            <div style={{flex:1,minWidth:0}}><ProcessActivity compact jobStartedAt={runner.job_started_at}/></div>
+            <div style={{flex:"1 1 155px",minWidth:0}}><ProcessActivity compact jobStartedAt={runner.job_started_at}/></div>
           ) : <LastJobSummary runner={runner} />}
           <CpuValue value={cpuValue} />
           <RunnerActions

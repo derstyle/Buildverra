@@ -113,7 +113,6 @@ export function Dashboard() {
       <div className="page-header">
         <h1 className="page-title">Runners</h1>
         <div className="flex items-center gap-8" style={{flexWrap:"wrap"}}>
-          <TimerModeControl />
           <div role="group" aria-label="Runner display" style={{display:"inline-flex",gap:3}}><button className="btn btn-secondary" aria-pressed={layout==="cards"} style={{borderColor:layout==="cards"?"var(--accent-blue)":undefined}} onClick={()=>chooseLayout("cards")}>▦ Cards</button><button className="btn btn-secondary" aria-pressed={layout==="list"} style={{borderColor:layout==="list"?"var(--accent-blue)":undefined}} onClick={()=>chooseLayout("list")}>☰ List</button></div>
           <input aria-label="Filter runners"
             className="input"
@@ -162,11 +161,12 @@ export function Dashboard() {
         <StatsCard label="Avg runner CPU (host %)" value={`${avgCpu.toFixed(1)}%`} color="var(--accent-blue)" />
       </div>
 
-      <div style={{display:"flex",gap:12,flexWrap:"wrap",alignItems:"stretch",marginBottom:16}}>
-        <div style={{flex:"2 1 420px",minWidth:0}}><ResourceMonitor metrics={metrics} /></div>
-        <div style={{flex:"1 1 300px",minWidth:0}}><ThermalPanel /></div>
+      <div className="bv-resource-grid">
+        <div><ResourceMonitor metrics={metrics} /></div>
+        <div><ThermalPanel /></div>
       </div>
 
+      <div style={{display:"flex",justifyContent:"flex-end",marginBottom:6}}><TimerModeControl /></div>
       <RunnerTable
         runners={filtered}
         onStart={startRunner}

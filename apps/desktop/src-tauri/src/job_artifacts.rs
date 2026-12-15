@@ -4,15 +4,23 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use tauri_plugin_opener::OpenerExt;
 
+/// Only allow canonical Buildverra MSI filenames, not arbitrary paths.
+pub(crate) fn self_build_version(filename: &str) -> Option<&str> {
+    let version = filename.strip_prefix("Buildverra_")?.strip_suffix("_x64_en-US.msi")?;
+    let parts: Vec<_> = version.split('.').collect();
+    if parts.len() != 3 || parts.iter().any(|p| p.is_empty() || p.len() > 5 || !p.bytes().all(|b| b.is_ascii_digit()) || (p.len() > 1 && p.starts_with('0')) || p.parse::<u16>().is_err()) {
+        return None;
+    }
+    Some(version)
+}
 fn archive_location(run: u64, attempt: u64, filename: &str) -> Result<(PathBuf, PathBuf), String> {
     if run == 0 || attempt == 0 { return Err("Invalid run or attempt".into()); }
     let base = crate::commands::artifact_root()?.canonicalize().map_err(|e| e.to_string())?;
-    let relative = match filename {
-        "Buildverra_0.0.6_x64_en-US.msi" | "Buildverra_0.0.7_x64_en-US.msi" |
-        "Buildverra_0.0.8_x64_en-US.msi" => "Buildverra/self-build",
-        "Buildverra-Artifact-Inspector-0.1.0.pyz" => "Buildverra-Lab/artifact-inspector",
-        _ => return Err("Unsupported local artifact".into()),
-    };
+    let relative = if self_build_version(filename).is_some() {
+        "Buildverra/self-build"
+    } else if filename == "Buildverra-Artifact-Inspector-0.1.0.pyz" {
+        "Buildverra-Lab/artifact-inspector"
+    } else { return Err("Unsupported local artifact".into()); };
     let folder = base.join(relative).join(format!("run-{run}-attempt-{attempt}"))
         .canonicalize().map_err(|e| e.to_string())?;
     if !folder.starts_with(&base) { return Err("Archive path is outside local archive".into()); }
@@ -61,7 +69,7 @@ pub fn open_job_artifact_folder(app: tauri::AppHandle, run: u64, attempt: u64, f
 }
 #[tauri::command]
 pub async fn install_job_msi(app: tauri::AppHandle, state: tauri::State<'_, crate::AppState>, run: u64, attempt: u64, filename: String) -> Result<(), String> {
-    if !matches!(filename.as_str(), "Buildverra_0.0.6_x64_en-US.msi" | "Buildverra_0.0.7_x64_en-US.msi" | "Buildverra_0.0.8_x64_en-US.msi") {
+    if self_build_version(&filename).is_none() {
         return Err("This artifact is not a supported Windows installer".into());
     }
     let client = state.client.lock().await.clone_connection();
@@ -82,6 +90,16 @@ pub async fn install_job_msi(app: tauri::AppHandle, state: tauri::State<'_, crat
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn versioned_msi_names_accept_future_versions_and_reject_paths() {
+        for version in ["0.0.9", "0.0.10", "0.1.100", "1.2.3"] {
+            let name = format!("Buildverra_{version}_x64_en-US.msi");
+            assert_eq!(self_build_version(&name), Some(version));
+        }
+        for name in ["../Buildverra_0.0.9_x64_en-US.msi", "Buildverra_0.0.9_x64_en-US.msi.exe", "Buildverra_0.0.09_x64_en-US.msi", "Buildverra_0.0.9/evil_x64_en-US.msi", "Buildverra_0.0_x64_en-US.msi", "Buildverra_0.0.99999_x64_en-US.msi"] {
+            assert_eq!(self_build_version(name), None);
+        }
+    }
     #[test]
     fn checksum_rejects_modified_file() {
         let folder = std::env::temp_dir().join(format!("bv-verify-test-{}",std::process::id()));

@@ -34,19 +34,26 @@ export function distinctRunnerLogs(entries: LogEntry[]): LogEntry[] {
   });
 }
 
+export function jobArtifactMatches(file: LocalArtifact, runUrl: string | null | undefined, jobName: string): boolean {
+  const match = runUrl?.match(/^https:\/\/github\.com\/derstyle\/Buildverra-Lab\/actions\/runs\/(\d+)(?:\/|$)/i);
+  if (!match || file.run_id !== match[1]) return false;
+  const filename = file.path.split(/[\\/]/).pop();
+  const version = /^self_build_(\d{3,8})$/.exec(jobName);
+  return version ? filename === "Buildverra_0.0." + Number(version[1]) + "_x64_en-US.msi"
+    : jobName === "package" && filename === "Buildverra-Artifact-Inspector-0.1.0.pyz";
+}
 export function JobArtifactActions({ files, runUrl, succeeded, jobName, allowInstall }: {
   files: LocalArtifact[]; runUrl?: string | null; succeeded: boolean; jobName: string; allowInstall: boolean;
 }) {
+  const items = succeeded ? files.filter(f => jobArtifactMatches(f, runUrl, jobName)) : [];
+  if (!items.length) return null;
+  return <LocalArtifactActions files={items} allowInstall={allowInstall} />;
+}
+
+export function LocalArtifactActions({ files: items, allowInstall }: { files: LocalArtifact[]; allowInstall: boolean }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
-  const match = runUrl?.match(/^https:\/\/github\.com\/derstyle\/Buildverra-Lab\/actions\/runs\/(\d+)(?:\/|$)/i);
-  if (!succeeded || !match) return null;
-  const items = files.filter(f => f.run_id === match[1] && (
-    (/^self_build_00[678]$/.test(jobName) && f.path.endsWith("Buildverra_0.0."+jobName.slice(-1)+"_x64_en-US.msi")) ||
-    (jobName === "package" && f.path.endsWith("Buildverra-Artifact-Inspector-0.1.0.pyz"))
-  ));
-  if (!items.length) return null;
   async function act(file: LocalArtifact, install: boolean) {
     if (busy) return;
     setBusy(true); setError(""); setNotice("");
@@ -64,6 +71,7 @@ export function JobArtifactActions({ files, runUrl, succeeded, jobName, allowIns
         <div style={{fontWeight:600,fontSize:12}}>{f.path.split(/[\\/]/).pop()} <span className="text-muted">· attempt {f.attempt} · {(f.bytes/1048576).toFixed(2)} MB{f.path.endsWith(".msi") ? " · unsigned preview" : ""}</span></div>
         <div className="text-muted" title={f.path} style={{fontSize:11,overflowWrap:"anywhere",userSelect:"text"}}>{f.path}</div>
       </div>
+      <button className="btn btn-secondary" disabled={busy} onClick={()=>void navigator.clipboard.writeText(f.path).then(()=>setNotice("Installer path copied.")).catch(e=>setError(String(e)))}>Copy path</button>
       <button className="btn btn-secondary" disabled={busy} onClick={()=>void act(f,false)}>Open folder</button>
       {f.path.endsWith(".msi") && <button className="btn btn-primary" title="Open unsigned developer MSI; SHA-256 checked again before launch" disabled={busy||!allowInstall} onClick={()=>void act(f,true)}>Install now</button>}
     </div>)}

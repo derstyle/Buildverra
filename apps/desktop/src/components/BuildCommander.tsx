@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { api } from "../api/commands";
 import type { RunnerInfo } from "../api/types";
+import { LocalArtifactActions } from "./JobArtifactActions";
 
 type Run = { id: number; status: string; conclusion: string | null; created_at: string; run_started_at: string | null; updated_at: string; run_attempt: number };
 type Artifact = { run_id: string; attempt: string; name: string; bytes: number; path: string };
@@ -11,6 +12,9 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
   const [target, setTarget] = useState("buildverra-009");
   const [performance, setPerformance] = useState("balanced");
   const [files, setFiles] = useState<Artifact[]>([]);
+  const [showArchive, setShowArchive] = useState(false);
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<{ previous: number | null; since: number } | null>(null);
@@ -62,6 +66,11 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
     } catch (e) { setError(String(e)); void refresh(); }
     finally { action.current = false; setBusy(false); }
   }
+  const filtered = files.filter(f => (f.name + " " + f.run_id + " " + f.attempt).toLowerCase().includes(query.toLowerCase()));
+  const pageSize = 5;
+  const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const currentPage = Math.min(page, pages - 1);
+  const allowInstall = runners.every(r => r.state === "online" || r.state === "offline");
   const label = pending ? "Requested — waiting for GitHub" : !displayed ? "Ready for first package" : displayed.status === "completed" ? (displayed.conclusion === "success" ? "Build completed" : "Build: " + displayed.conclusion) : displayed.status === "queued" ? "Queued — waiting for runner" : displayed.status === "in_progress" ? "Building…" : displayed.status;
   const queueSeconds = displayed?.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.run_started_at) - Date.parse(displayed.created_at))/1000)) : null;
   const runSeconds = displayed?.status === "completed" && displayed.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.updated_at) - Date.parse(displayed.run_started_at))/1000)) : null;
@@ -92,13 +101,23 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
       </div>
       {archiveError && <p role="alert">{archiveError}</p>}
       {!files.length && <p className="text-muted">No archived package on this station yet.</p>}
-      {files.slice(0,3).map(f=><div key={f.run_id+"-"+f.attempt} style={{padding:"9px 0",borderBottom:"1px solid var(--border)"}}>
-        <span>{f.name}</span> <span className="text-muted">· {Math.ceil(f.bytes/1024)} KB · run {f.run_id}</span>
-      </div>)}
+      {files.length > 0 && <LocalArtifactActions files={files.slice(0,1)} allowInstall={allowInstall} />}
+      {files.length > 1 && <button className="btn btn-secondary" style={{marginTop:8}} onClick={()=>setShowArchive(v=>!v)}>{showArchive?"Hide archive":"Browse all "+files.length+" packages"}</button>}
+      {showArchive && <div style={{marginTop:10,display:"grid",gap:8}}>
+        <input aria-label="Search local packages" placeholder="Search version or run ID" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} />
+        <div style={{maxHeight:340,overflowY:"auto",border:"1px solid var(--border)"}}>
+          <LocalArtifactActions files={filtered.slice(currentPage*pageSize,(currentPage+1)*pageSize)} allowInstall={allowInstall} />
+          {!filtered.length && <p className="text-muted">No matching packages.</p>}
+        </div>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>
+          <button className="btn btn-secondary" disabled={currentPage===0} onClick={()=>setPage(currentPage-1)}>Previous</button>
+          <span className="text-muted">Page {currentPage+1} / {pages} · {filtered.length} packages</span>
+          <button className="btn btn-secondary" disabled={currentPage+1>=pages} onClick={()=>setPage(currentPage+1)}>Next</button>
+        </div>
+      </div>}
       <details style={{marginTop:12}}><summary style={{cursor:"pointer"}}>Details</summary>
         <p className="text-muted">GitHub queue: {queueSeconds===null?"—":queueSeconds+" s (approx.)"} · Run: {runSeconds===null?"—":runSeconds+" s (approx.)"}</p>
         {displayed && <p>Run {displayed.id} · attempt {displayed.run_attempt} · {displayed.status}</p>}
-        {files.map(f=><p key={f.path} className="text-muted" style={{overflowWrap:"anywhere",fontSize:12}}>{f.path}</p>)}
         <p className="text-muted">Local archive only. Cloud upload is not requested.</p>
       </details>
     </div>

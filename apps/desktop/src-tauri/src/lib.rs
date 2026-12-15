@@ -1,6 +1,7 @@
 mod client;
 mod environment;
 mod commands;
+mod job_artifacts;
 mod tray;
 mod window;
 
@@ -192,6 +193,8 @@ pub fn run() {
             commands::lab_build_dispatch,
             commands::local_artifacts,
             commands::open_local_archive,
+            job_artifacts::open_job_artifact_folder,
+            job_artifacts::install_job_msi,
             environment::inspect_build_environment,
             environment::open_build_tool_installer,
             commands::daemon_available,

@@ -11,11 +11,15 @@ const diagnosticLabels:Record<string,string>={not_running:"Sensor monitor is not
 const kinds: Kind[] = ["CPU","GPU","SSD / drive"];
 const limits: Record<Kind,number> = {CPU:90,GPU:85,"SSD / drive":60};
 const Context = createContext<Sample>({sensors:[],error:"",sampledAt:null});
+// Provider labels include reference thresholds and thermal headroom, not only live readings.
+function isMeasuredTemperature(name: string): boolean {
+  return !/\b(distance\s+to|tj\s*max|threshold|limit|warning|critical|maximum\s+(?:temperature|operating)|minimum\s+(?:temperature|operating))\b/i.test(name);
+}
 export function validSensors(raw: unknown): Sensor[] {
-  return Array.isArray(raw) ? raw.filter((s): s is Sensor => !!s && kinds.includes(s.kind) && typeof s.name==="string" && typeof s.source==="string" && typeof s.celsius==="number" && Number.isFinite(s.celsius) && s.celsius>0 && s.celsius<150) : [];
+  return Array.isArray(raw) ? raw.filter((s): s is Sensor => !!s && kinds.includes(s.kind) && typeof s.name==="string" && isMeasuredTemperature(s.name) && typeof s.source==="string" && typeof s.celsius==="number" && Number.isFinite(s.celsius) && s.celsius>0 && s.celsius<150) : [];
 }
 export function thermalPeak(sensors: Sensor[], kind: Kind): number | null {
-  const values=sensors.filter(s=>s.kind===kind).map(s=>s.celsius);
+  const values=sensors.filter(s=>s.kind===kind && isMeasuredTemperature(s.name)).map(s=>s.celsius);
   return values.length ? Math.max(...values) : null;
 }
 // Short organic-style wooden crackles: irregular, filtered transients, not a tone.

@@ -56,7 +56,7 @@ describe.each(["list", "cards"] as const)("RunnerTable (%s)", (layout) => {
         name: `batch-${layout}-1`,
         config: {
           id: "b1",
-          name: "batch-1",
+          name: `batch-${layout}-1`,
           repo_owner: "org",
           repo_name: "repo",
           labels: [],
@@ -69,7 +69,7 @@ describe.each(["list", "cards"] as const)("RunnerTable (%s)", (layout) => {
         name: `batch-${layout}-2`,
         config: {
           id: "b2",
-          name: "batch-2",
+          name: `batch-${layout}-2`,
           repo_owner: "org",
           repo_name: "repo",
           labels: [],
@@ -90,10 +90,10 @@ describe.each(["list", "cards"] as const)("RunnerTable (%s)", (layout) => {
   it("expands group on click to show individual runners", () => {
     const runners = [
       makeRunner({
-        name: "batch-1",
+        name: `batch-${layout}-1`,
         config: {
           id: "b1",
-          name: "batch-1",
+          name: `batch-${layout}-1`,
           repo_owner: "org",
           repo_name: "repo",
           labels: [],
@@ -103,10 +103,10 @@ describe.each(["list", "cards"] as const)("RunnerTable (%s)", (layout) => {
         },
       }),
       makeRunner({
-        name: "batch-2",
+        name: `batch-${layout}-2`,
         config: {
           id: "b2",
-          name: "batch-2",
+          name: `batch-${layout}-2`,
           repo_owner: "org",
           repo_name: "repo",
           labels: [],

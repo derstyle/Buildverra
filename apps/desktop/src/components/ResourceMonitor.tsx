@@ -20,7 +20,7 @@ export function ResourceMonitor({ metrics }: { metrics: MetricsResponse | null }
   const ram = metrics?.system;
   const fmt = (v: number | undefined) => v === undefined ? "—" : v.toFixed(1) + "%";
   const parts: [number, string][] = split ? [[split.buildverra_percent, "#459bf5"], [split.other_percent, "#e6a14b"], [split.free_percent, "#475569"]] : total !== undefined ? [[Math.min(100, Math.max(0, total)), "#8793a4"]] : [];
-  return <section className="card" aria-label="CPU Resource Monitor" style={{marginBottom:16,padding:16,height:186,boxSizing:"border-box",overflow:"auto"}}>
+  return <section className="card" aria-label="CPU Resource Monitor" style={{marginBottom:0,padding:12,minHeight:140,height:"100%",boxSizing:"border-box"}}>
     <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:8}}>
       <h2 style={{fontSize:16,margin:0}}>CPU Resource Monitor</h2>
       <span className="text-muted" style={{fontSize:12,whiteSpace:"nowrap"}}>{live?"Live estimate":stale?"Last valid split":"Split pending"}</span>
@@ -32,12 +32,12 @@ export function ResourceMonitor({ metrics }: { metrics: MetricsResponse | null }
     <div style={{display:"flex",height:14,borderRadius:5,overflow:"hidden",background:"#475569"}}>
       {parts.map(([v,c],i)=><div key={i} style={{width:v+"%",background:c,transition:"width 350ms ease"}} />)}
     </div>
-    <div style={{display:"flex",gap:16,marginTop:10,whiteSpace:"nowrap",fontSize:13,fontVariantNumeric:"tabular-nums"}}>
+    <div style={{display:"flex",gap:12,marginTop:8,flexWrap:"wrap",fontSize:13,fontVariantNumeric:"tabular-nums"}}>
       <span style={{color:"#70baff"}}>Buildverra: {fmt(split?.buildverra_percent)}</span>
       <span style={{color:"#f0b765"}}>Other + system: {fmt(split?.other_percent)}</span>
       <span>Free: {fmt(split?.free_percent)}</span>
     </div>
-    <div className="text-muted" style={{fontSize:12,marginTop:8,height:18,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}}>
+    <div className="text-muted" style={{fontSize:12,marginTop:6}}>
       {stale ? "Split is temporarily stale; total CPU is shown independently." : !live ? "Awaiting a consistent native-process sample." : live.free_percent < 15 ? "Low CPU headroom — additional builds may slow down." : live.logical_processors+" logical processors · native process attribution"}
     </div>
   </section>;

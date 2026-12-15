@@ -433,9 +433,11 @@ impl DaemonClient {
         }
         #[cfg(windows)]
         {
-            tokio::net::windows::named_pipe::ClientOptions::new()
-                .open(&self.pipe_name)
-                .is_ok()
+            match tokio::net::windows::named_pipe::ClientOptions::new().open(&self.pipe_name) {
+                Ok(_) => true,
+                // A busy or inaccessible pipe is not proof the daemon is absent.
+                Err(e) => matches!(e.raw_os_error(), Some(231) | Some(5)),
+            }
         }
     }
 

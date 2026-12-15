@@ -686,6 +686,17 @@ export function Settings() {
         </div>
       </section>
       {/* END ORIGINAL PROJECT CREDIT */}
+      <section style={{marginTop:16}}>
+        <SectionHeader title="Hardware monitoring credits" />
+        <div className="card" style={{padding:14}}>
+          <strong>LibreHardwareMonitor 0.9.6</strong>
+          <p className="text-muted">Thank you to the LibreHardwareMonitor contributors. The Windows package includes the unmodified upstream sensor provider under MPL-2.0 and its third-party terms. Hardware access may need separate driver approval.</p>
+          <AboutLink href="https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6" icon={<GitHubIcon />}>Original source and contributors</AboutLink>
+          <AboutLink href="https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/v0.9.6/LICENSE" icon={<GitHubIcon />}>MPL-2.0 license</AboutLink>
+          <AboutLink href="https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/blob/v0.9.6/THIRD-PARTY-NOTICES.txt" icon={<GitHubIcon />}>Third-party notices</AboutLink>
+          <p className="text-muted">License and source notices are included with the provider files. This is a separate upstream component, not a Buildverra fork of it.</p>
+        </div>
+      </section>
     </div>
   );
 }

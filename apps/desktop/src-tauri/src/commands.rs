@@ -13,21 +13,17 @@ pub async fn start_daemon(app_handle: tauri::AppHandle) -> Result<bool, String> 
     use tauri_plugin_shell::ShellExt;
     use std::time::Duration;
 
-    // Check if daemon is already running
+    static START: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = START.lock().await;
     let client = crate::client::DaemonClient::default_socket();
+    if matches!(tokio::time::timeout(Duration::from_secs(2), client.health()).await, Ok(Ok(_))) {
+        return Ok(true);
+    }
     if client.socket_exists() {
-        let check = tokio::time::timeout(
-            std::time::Duration::from_secs(2),
-            client.health(),
-        ).await;
-        if matches!(check, Ok(Ok(_))) {
-            return Ok(true);
-        }
-        // Stale socket — remove it
+        #[cfg(windows)]
+        return Err("Daemon pipe exists but is not responding. No second daemon was started; inspect diagnostics.".into());
         #[cfg(unix)]
-        {
-            let _ = std::fs::remove_file(client.socket_path());
-        }
+        { let _ = std::fs::remove_file(client.socket_path()); }
     }
 
     // Spawn sidecar

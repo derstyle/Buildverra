@@ -326,6 +326,32 @@ impl GitHubClient {
         Ok(None)
     }
 
+    /// Resolve a historical timing using the exact GitHub job ID, not the latest attempt.
+    pub async fn historical_job_times(
+        &self, owner: &str, repo: &str, run_id: u64, job_id: u64,
+        runner_name: &str, job_name: &str, succeeded: bool,
+    ) -> Result<Option<(chrono::DateTime<chrono::Utc>, chrono::DateTime<chrono::Utc>)>> {
+        #[derive(Deserialize)]
+        struct Job {
+            id: u64, run_id: u64, name: String, runner_name: Option<String>,
+            status: String, conclusion: Option<String>,
+            started_at: Option<chrono::DateTime<chrono::Utc>>,
+            completed_at: Option<chrono::DateTime<chrono::Utc>>,
+        }
+        let route = format!("/repos/{owner}/{repo}/actions/jobs/{job_id}");
+        let job: Job = self.octocrab.get(&route, None::<&()>).await?;
+        if job.id != job_id || job.run_id != run_id || job.name != job_name
+            || job.runner_name.as_deref() != Some(runner_name) || job.status != "completed"
+            || job.conclusion.is_none() || job.conclusion.as_deref() == Some("skipped")
+            || (job.conclusion.as_deref() == Some("success")) != succeeded {
+            return Ok(None);
+        }
+        Ok(match (job.started_at, job.completed_at) {
+            (Some(start), Some(end)) if end >= start => Some((start,end)),
+            _ => None,
+        })
+    }
+
     /// Check the status of a workflow run. Returns (status, conclusion).
     /// Status: "queued", "in_progress", "completed", etc.
     /// Conclusion (only when completed): "success", "failure", "cancelled", etc.

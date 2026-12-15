@@ -2227,10 +2227,61 @@ impl RunnerManager {
 
     /// Get job history for a runner (newest first).
     pub async fn get_job_history(&self, runner_id: &str) -> Vec<types::JobHistoryEntry> {
+        self.repair_short_history(runner_id).await;
         let hist = self.job_history.read().await;
         let mut entries = hist.get(runner_id).cloned().unwrap_or_default();
         entries.reverse();
         entries
+    }
+
+    /// Recover suspicious 0/1-second entries once per daemon session from their
+    /// exact GitHub job IDs. No retries, no log polling, no edits to unrelated jobs.
+    async fn repair_short_history(&self, runner_id: &str) {
+        use std::collections::HashSet;
+        static ATTEMPTED: std::sync::LazyLock<std::sync::Mutex<HashSet<(String,u64)>>> =
+            std::sync::LazyLock::new(|| std::sync::Mutex::new(HashSet::new()));
+        let Some(token) = self.auth_token.read().await.clone() else { return; };
+        let Some((owner,repo,name)) = self.runners.read().await.get(runner_id).map(|r| (
+            r.config.repo_owner.clone(), r.config.repo_name.clone(), r.config.name.clone()
+        )) else { return; };
+        let Ok(gh) = GitHubClient::new(Some(token)) else { return; };
+        let candidates = self.job_history.read().await.get(runner_id).cloned().unwrap_or_default();
+        let prefix = format!("https://github.com/{owner}/{repo}/actions/runs/");
+        let mut count = 0;
+        for old in candidates.into_iter().rev() {
+            if count >= 3 { break; }
+            if (old.completed_at - old.started_at).num_milliseconds() > 1500 { continue; }
+            let Some(url) = old.run_url.as_deref().filter(|u| u.starts_with(&prefix)) else { continue; };
+            let Some(run_id) = history::extract_run_id_from_url(url) else { continue; };
+            let Some(job_id) = history::exact_job_id(url) else { continue; };
+            {
+                let Ok(mut seen) = ATTEMPTED.lock() else { return; };
+                if seen.iter().filter(|(id,_)| id == runner_id).count() >= 12 { break; }
+                if !seen.insert((runner_id.to_string(),job_id)) { continue; }
+            }
+            count += 1;
+            let response = tokio::time::timeout(std::time::Duration::from_secs(2),
+                gh.historical_job_times(&owner,&repo,run_id,job_id,&name,&old.job_name,old.succeeded)).await;
+            let Ok(Ok(Some((start,end)))) = response else { continue; };
+            if (end-start).num_milliseconds() <= 1500 { continue; }
+            let mut hist = self.job_history.write().await;
+            let Some(entries) = hist.get_mut(runner_id) else { continue; };
+            let Some(entry) = entries.iter_mut().find(|e| e.run_url.as_deref() == Some(url)
+                && e.started_at == old.started_at && e.completed_at == old.completed_at) else { continue; };
+            entry.started_at = start;
+            entry.completed_at = end;
+            if let Err(e) = history::save(&self.config.history_dir(),runner_id,entries) {
+                tracing::warn!("Failed to persist repaired job time: {e}");
+            }
+            drop(hist);
+            let mut runners = self.runners.write().await;
+            if let Some(last) = runners.get_mut(runner_id).and_then(|r|r.last_completed_job.as_mut()) {
+                if last.run_url.as_deref() == Some(url) {
+                    last.completed_at = end;
+                    last.duration_secs = (end-start).num_seconds() as u64;
+                }
+            }
+        }
     }
 
     /// Delete job history for a runner.

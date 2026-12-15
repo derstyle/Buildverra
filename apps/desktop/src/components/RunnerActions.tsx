@@ -21,7 +21,6 @@ export function RunnerActions({
   loading = false,
   readOnly = false,
 }: RunnerActionsProps) {
-  if (readOnly) return null;
   const [confirm, setConfirm] = useState<"delete" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -47,6 +46,7 @@ export function RunnerActions({
     return () => document.removeEventListener("mousedown", handleClick);
   }, [menuOpen]);
 
+  if (readOnly) return null;
   return (
     <>
       {/* Inline buttons — hidden on small screens */}
@@ -92,7 +92,7 @@ export function RunnerActions({
 
       {/* Dots menu — shown on small screens */}
       <div className="actions-dots" ref={menuRef}>
-        <button className="icon-btn" onClick={() => setMenuOpen((v) => !v)} disabled={loading}>
+        <button className="icon-btn" aria-label="Runner actions" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)} disabled={loading}>
           ⋯
         </button>
         {menuOpen && (

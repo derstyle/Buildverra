@@ -45,8 +45,9 @@ export function PendingLabJobs({ runner, authenticated, startRunner }: {
     }
     refreshRef.current = refresh;
     void refresh();
-    const timer = window.setInterval(refresh, 8000);
-    return () => { alive = false; window.clearInterval(timer); refreshRef.current = async () => {}; };
+    // Mounted only while the runner is offline. Check once on entry;
+    // further checks are explicit, not recurring GitHub API requests.
+    return () => { alive = false; refreshRef.current = async () => {}; };
   }, [authenticated, runner.config.id]);
   const { queued, active, waiting, other } = queueSummary(runs);
   const offline = runner.state === "offline";
@@ -59,7 +60,7 @@ export function PendingLabJobs({ runner, authenticated, startRunner }: {
       const current = await invoke<{ runs: LabRun[] }>("lab_build_status");
       if (!queueSummary(current.runs).queued.length) throw new Error("No queued Lab workflow remains.");
       await startRunner(runner.config.id);
-      await refreshRef.current();
+      // Parent unmounts this panel once the runner starts.
     } catch(e) { setActionError(String(e)); }
     finally { lock.current = false; setStarting(false); }
   }
@@ -76,7 +77,7 @@ export function PendingLabJobs({ runner, authenticated, startRunner }: {
       {actionError && <div role="alert" style={{fontSize:12,color:"var(--accent-red)"}}>{actionError}</div>}
     </div>
     {authenticated && checked && queued.length > 0 && offline &&
-      <button className="btn btn-primary" disabled={starting} onClick={()=>void startPending()}>{starting?"Starting runner…":"Start pending job"}</button>}
+      <button className="btn btn-primary" disabled={starting} onClick={()=>void startPending()}>{starting?"Starting runner…":"Start runner"}</button>}
     {authenticated && <button className="btn btn-secondary" disabled={refreshing} onClick={()=>void refreshRef.current()}>{refreshing?"Checking…":"Check queue"}</button>}
     <Link to="/settings" style={{fontSize:12,color:"var(--accent-blue)"}}>New build →</Link>
   </section>;

@@ -709,7 +709,7 @@ export function RunnerDetail() {
           </div>
         </div>
 
-        {isLabQueueRunner(runner) && <PendingLabJobs key={config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
+        {runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
 
         <div className="card" style={{padding:"10px 14px",flex:"none"}}>
           <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>

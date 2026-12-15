@@ -657,7 +657,7 @@ mod tests {
     }
 
     #[test]
-    fn test_append_rerun_keeps_original_job_number() {
+    fn test_append_rerun_assigns_separate_job_number() {
         let now = Utc::now();
         let mut entries = vec![];
 
@@ -678,7 +678,7 @@ mod tests {
         append(&mut entries, entry1, "runner-1");
         assert_eq!(entries[0].job_number, 1);
 
-        // Re-run of the same run_id keeps number 1
+        // Re-run of the same run_id has a distinct job ID and number
         let rerun = JobHistoryEntry {
             job_name: "build".to_string(),
             started_at: now - chrono::Duration::seconds(60),
@@ -693,11 +693,18 @@ mod tests {
             job_number: 0,
         };
         append(&mut entries, rerun, "runner-1");
-        assert_eq!(entries.len(), 1);
-        assert_eq!(
-            entries[0].job_number, 1,
-            "re-run should keep original job_number"
-        );
-        assert!(entries[0].succeeded);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].job_number, 1);
+        assert_eq!(entries[1].job_number, 2);
+        assert!(!entries[0].succeeded);
+        assert!(entries[1].succeeded);
+        assert_eq!((entries[0].completed_at - entries[0].started_at).num_seconds(), 300);
+        assert_eq!((entries[1].completed_at - entries[1].started_at).num_seconds(), 60);
+        let mut replay = entries[1].clone();
+        replay.started_at = now - chrono::Duration::seconds(1);
+        append(&mut entries, replay, "runner-1");
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[1].job_number, 2);
+        assert_eq!((entries[1].completed_at - entries[1].started_at).num_seconds(), 60);
     }
 }

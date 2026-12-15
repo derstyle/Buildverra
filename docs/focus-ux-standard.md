@@ -33,3 +33,10 @@ Plasma Path: readable terminal style, uncluttered PvP and deck flows, context-sp
 
 ## Release gate
 A release candidate is not a passed release. Record source pin, test outcomes, actual installation and workflow acceptance. Keep existing installation path and desktop shortcut. Preserve previous working packages. 
+
+## Runner overview acceptance — 0.0.18
+Research-based heuristic review, not a Baymard audit: Baymard's testing methodology (https://baymard.com/research/methodology) and NN/g's complex application heuristics and long-wait guidance (https://www.nngroup.com/articles/usability-heuristics-complex-applications/ and https://www.nngroup.com/articles/designing-for-waits-and-interruptions/).
+- A busy runner displays the same ProcessActivity component in overview and detail, with actual elapsed time and no estimated completion percentage. Idle and completed runners do not animate. Reduced motion is respected.
+- Runner name is a direct keyboard-accessible entry to its workspace. Keep start/stop/restart/delete and group controls; show failed/passed outcomes explicitly.
+- Hardware monitoring remains compact and inline. Do not fetch job details individually for all list rows simply to animate them.
+- On Windows acceptance, check two simultaneous busy runners, narrow and wide viewport, keyboard navigation, failed job visibility, connection interruption, no duplicates, and existing actions. Record actual test outcomes; no UX certification claimed.

@@ -592,8 +592,7 @@ export function RunnerDetail() {
                   />
                   <div style={{display:"flex",flexDirection:"column",gap:4,fontSize:12,marginTop:4}}>
                     <div className="text-muted">{steps.filter(s=>["succeeded","failed","skipped","cancelled"].includes(s.status)).length}/{stepsDiscovered} discovered steps complete</div>
-                    {steps.filter(s=>s.status==="running").map(s=><div key={s.number} style={{color:"var(--accent-yellow)",fontWeight:600}}>● {s.name}</div>)}
-                    {steps.filter(s=>s.status==="succeeded").slice(-1).map(s=><div key={s.number} className="text-muted">✓ Previous: {s.name}</div>)}
+                    {steps.filter(s=>s.status==="succeeded").slice(-1).map(s=><div key={s.number} className="text-muted">✓ Previous: {s.name}{s.started_at && s.completed_at ? " · "+formatUptime(Math.max(0,Math.floor((Date.parse(s.completed_at)-Date.parse(s.started_at))/1000))) : ""}</div>)}
                   </div>
                 </div>
               ) : runner.last_completed_job ? (

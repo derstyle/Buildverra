@@ -202,7 +202,20 @@ pub async fn setup_missing_build_tools(state: tauri::State<'_, crate::AppState>,
                 if id == "wix" {
                     let exe = dotnet.as_ref().ok_or("Missing .NET SDK")?;
                     let version = wix_version.as_deref().ok_or("Missing WiX version")?;
-                    let status = std::process::Command::new(exe).args(["tool","install","--global","wix","--version",version]).status().map_err(|e|e.to_string())?;
+                    let root = std::env::var_os("USERPROFILE").map(PathBuf::from).ok_or("Missing user profile")?;
+                    let target = root.join(".dotnet").join("tools").join("wix.exe");
+                    if target.is_file() { return Err("WiX appeared during setup. Recheck the existing version; nothing replaced.".into()); }
+                    let sdk = std::process::Command::new(exe).arg("--list-sdks").output().map_err(|e|e.to_string())?;
+                    if !sdk.status.success() || String::from_utf8_lossy(&sdk.stdout).trim().is_empty() {
+                        return Err("WiX needs an installed .NET SDK, not only the runtime.".into());
+                    }
+                    let status = std::process::Command::new(exe).args(["tool","install","--global","wix","--version",version,"--add-source","https://api.nuget.org/v3/index.json"]).current_dir(&root).status().map_err(|e|e.to_string())?;
+                    if status.success() {
+                        let check = std::process::Command::new(&target).arg("--version").output().map_err(|e|e.to_string())?;
+                        if !check.status.success() || !String::from_utf8_lossy(&check.stdout).split_whitespace().any(|v|v==version || v.strip_prefix(version).is_some_and(|suffix|suffix.starts_with('+'))) {
+                            return Err("WiX installed but exact version/runtime check failed. Review setup; no automatic retry.".into());
+                        }
+                    }
                     if !status.success() { return Err(format!("WiX setup failed: {status}. Existing tools were not upgraded. Completed: {}",installed.join(", "))); }
                     installed.push(id);
                     continue;

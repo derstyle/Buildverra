@@ -10,6 +10,7 @@ import { JobProgress } from "../components/JobProgress";
 import { DockerBadge } from "../components/DockerBadge";
 import { useJobSteps } from "../hooks/useJobSteps";
 import { useJobHistory } from "../hooks/useJobHistory";
+import { JobArtifactActions, useLocalJobArtifacts, distinctRunnerLogs } from "../components/JobArtifactActions";
 
 function formatUptime(secs: number): string {
   if (secs < 60) return `${secs}s`;
@@ -237,6 +238,7 @@ export function RunnerDetail() {
     runner?.state === "busy",
   );
   const { history, refresh: refreshHistory } = useJobHistory(id);
+  const localJobArtifacts = useLocalJobArtifacts();
   const [expandedHistoryIndices, setExpandedHistoryIndices] = useState<Set<number>>(new Set());
   const expandedHistoryRef = useRef<HTMLDivElement | null>(null);
   const [deletingHistoryEntries, setDeletingHistoryEntries] = useState<Set<string>>(new Set());
@@ -318,7 +320,7 @@ export function RunnerDetail() {
     async function fetchLogs() {
       try {
         const entries = await api.getRunnerLogs(id!);
-        setLogs(entries);
+        setLogs(distinctRunnerLogs(entries));
       } catch {
         // ignore errors (runner may be offline)
       }
@@ -1254,6 +1256,7 @@ export function RunnerDetail() {
                           </a>
                         </div>
                       </div>
+                      <JobArtifactActions files={localJobArtifacts} runUrl={entry.run_url} succeeded={entry.succeeded} jobName={entry.job_name} allowInstall={runner.state === "online" || runner.state === "offline"} />
                       {isExpanded && hasSteps && (
                         <div
                           style={{

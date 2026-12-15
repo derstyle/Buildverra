@@ -25,7 +25,16 @@ Indie developers should be able to ship software without paying for compute they
 
 ## Give it a try
 
-**[Download the tested 0.07 source ZIP](https://github.com/derstyle/Buildverra/archive/b9925b22746a772536430e10e7c0c6f14c33f1d0.zip)** or check [Windows releases](https://github.com/derstyle/Buildverra/releases). A native MSI has been built and installed in our Lab; the downloadable public MSI has not yet been published. The ZIP is source code, not an installer. To build it yourself, use an existing compatible Windows Rust/MSVC, Node/npm, Python and PowerShell 7 environment and the [version-specific build script](https://github.com/derstyle/Buildverra/blob/b9925b22746a772536430e10e7c0c6f14c33f1d0/scripts/build-windows-foundation.ps1). Use a trusted private repository and test station.
+**[Download the tested 0.07 source ZIP](https://github.com/derstyle/Buildverra/archive/b9925b22746a772536430e10e7c0c6f14c33f1d0.zip)** or check [Windows releases](https://github.com/derstyle/Buildverra/releases). A native MSI has been built and installed in our Lab; the downloadable public MSI has not yet been published. The ZIP is source code, not an installer. To build it yourself, use an existing compatible Windows Rust/MSVC, Node/npm, Python, Git and PowerShell 7 environment. The build script requires a Git checkout (the source ZIP is for inspection):
+
+```powershell
+git clone https://github.com/derstyle/Buildverra.git
+cd Buildverra
+git checkout --detach b9925b22746a772536430e10e7c0c6f14c33f1d0
+pwsh -NoProfile -File .\scripts\build-windows-foundation.ps1
+```
+
+[Version-specific build script](https://github.com/derstyle/Buildverra/blob/b9925b22746a772536430e10e7c0c6f14c33f1d0/scripts/build-windows-foundation.ps1). Use a trusted private repository and test station.
 
 ## Real builds. Real numbers.
 

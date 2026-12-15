@@ -1,0 +1,66 @@
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { invoke } from "@tauri-apps/api/core";
+
+type Kind = "CPU" | "GPU" | "SSD / drive";
+type Sensor = {kind: Kind; name: string; celsius: number; source: string};
+type Sample = {sensors: Sensor[]; error: string; sampledAt: number | null};
+const kinds: Kind[] = ["CPU","GPU","SSD / drive"];
+const limits: Record<Kind,number> = {CPU:90,GPU:85,"SSD / drive":60};
+const Context = createContext<Sample>({sensors:[],error:"",sampledAt:null});
+export function validSensors(raw: unknown): Sensor[] {
+  return Array.isArray(raw) ? raw.filter((s): s is Sensor => !!s && kinds.includes(s.kind) && typeof s.name==="string" && typeof s.source==="string" && typeof s.celsius==="number" && Number.isFinite(s.celsius) && s.celsius>0 && s.celsius<150) : [];
+}
+export function thermalPeak(sensors: Sensor[], kind: Kind): number | null {
+  const values=sensors.filter(s=>s.kind===kind).map(s=>s.celsius);
+  return values.length ? Math.max(...values) : null;
+}
+function crackle(ctx: AudioContext) {
+  const buffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*0.65),ctx.sampleRate);
+  const a=buffer.getChannelData(0);
+  for(let i=0;i<a.length;i++){const t=i/ctx.sampleRate; const burst=Math.exp(-((t-.05)**2)/.00008)+.7*Math.exp(-((t-.27)**2)/.00012)+.5*Math.exp(-((t-.47)**2)/.00006);a[i]=(Math.random()*2-1)*burst*.12;}
+  const node=ctx.createBufferSource();node.buffer=buffer;node.connect(ctx.destination);node.start();
+}
+export function ThermalProvider({children}:{children:ReactNode}) {
+  const [sample,setSample]=useState<Sample>({sensors:[],error:"",sampledAt:null});
+  const [audioEnabled,setAudioEnabled]=useState(false);
+  const audio=useRef<AudioContext|null>(null);
+  const hotCount=useRef(0);const lastWarning=useRef(0);
+  useEffect(()=>{
+    let alive=true;let inFlight=false;
+    async function refresh(){
+      if(inFlight)return;inFlight=true;
+      try{const sensors=validSensors(await invoke<unknown>("thermal_snapshot"));if(alive)setSample({sensors,error:"",sampledAt:Date.now()});}
+      catch(e){if(alive)setSample({sensors:[],error:String(e),sampledAt:null});}
+      finally{inFlight=false;}
+    }
+    void refresh();const timer=window.setInterval(refresh,15000);
+    return()=>{alive=false;window.clearInterval(timer);};
+  },[]);
+  useEffect(()=>{
+    const hot=sample.sensors.some(s=>s.celsius>=limits[s.kind]);
+    hotCount.current=hot?hotCount.current+1:0;
+    if(hotCount.current>=2&&audio.current?.state==="running"&&Date.now()-lastWarning.current>120000){crackle(audio.current);lastWarning.current=Date.now();}
+  },[sample]);
+  useEffect(()=>()=>{void audio.current?.close();},[]);
+  async function enableAudio(){
+    try{if(!audio.current)audio.current=new AudioContext();await audio.current.resume();setAudioEnabled(audio.current.state==="running");if(audio.current.state==="running")crackle(audio.current);}
+    catch{setAudioEnabled(false);}
+  }
+  return <Context.Provider value={sample}><AudioContextState.Provider value={{audioEnabled,enableAudio}}>{children}</AudioContextState.Provider></Context.Provider>;
+}
+const AudioContextState=createContext<{audioEnabled:boolean;enableAudio:()=>void}>({audioEnabled:false,enableAudio:()=>{}});
+export function ThermalPanel({compact=false}:{compact?:boolean}) {
+  const {sensors,error,sampledAt}=useContext(Context);
+  const {audioEnabled,enableAudio}=useContext(AudioContextState);
+  const hot=sensors.some(s=>s.celsius>=limits[s.kind]);
+  const values=kinds.map(kind=>({kind,value:thermalPeak(sensors,kind)}));
+  const color=(kind:Kind,value:number|null)=>value===null?"var(--text-secondary)":value>=limits[kind]?"var(--accent-red)":"var(--accent-green)";
+  if(compact)return <span title="Host temperatures; same PC shares sensors. Missing sensor is not zero." style={{display:"flex",gap:8,fontSize:11,color:hot?"var(--accent-red)":"var(--text-secondary)",flexWrap:"wrap"}}>{values.map(({kind,value})=><span key={kind} style={{color:color(kind,value)}}>{kind==="SSD / drive"?"Drive":kind} {value===null?"—":Math.round(value)+" °C"}</span>)}{hot&&<strong>THERMAL WARNING</strong>}</span>;
+  return <section className="card" aria-label="Hardware temperatures" style={{padding:14,marginBottom:16,borderColor:hot?"var(--accent-red)":undefined}}>
+    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}><strong>Hardware temperatures · local host</strong><button className="btn btn-secondary" onClick={()=>void enableAudio()}>{audioEnabled?"Test fireplace warning":"Enable fireplace warning"}</button></div>
+    <div style={{display:"flex",gap:20,flexWrap:"wrap",margin:"12px 0"}}>{values.map(({kind,value})=><div key={kind} style={{minWidth:105}}><div className="text-muted">{kind}</div><strong style={{fontSize:22,color:color(kind,value)}}>{value===null?"Unavailable":Math.round(value)+" °C"}</strong></div>)}</div>
+    {hot&&<div role="alert" style={{color:"var(--accent-red)",fontWeight:600}}>THERMAL WARNING · check cooling. Builds continue.</div>}
+    <details><summary>Sensor details</summary>{sensors.map((s,i)=><div key={i} style={{fontSize:12}}>{s.kind} · {s.name} · {s.celsius.toFixed(1)} °C · {s.source}</div>)}<p className="text-muted">Indicative warning levels: CPU 90 °C, GPU 85 °C, drive 60 °C; device limits may differ. Sound after two hot samples, at most every two minutes. No automatic stopping. CPU/GPU require an existing LibreHardwareMonitor or OpenHardwareMonitor WMI provider; Windows storage counters may provide drive data. No automatic driver installation.</p></details>
+    <div className="text-muted" style={{fontSize:12,marginTop:8}}>{error?"Sensor query unavailable: "+error:sampledAt?"Last sample "+new Date(sampledAt).toLocaleTimeString():"Waiting for sensors"}{!sensors.length&&" · No supported readings"}</div>
+  </section>;
+}

@@ -108,6 +108,16 @@ pub async fn inspect_build_environment(extra_dirs: Vec<String>) -> Result<Vec<To
             check("unity","Unity Editor",&dirs,&["Unity.exe"],"Add the existing Editor directory for the exact project version"),
             check("winget","Windows Package Manager",&dirs,&["winget.exe"],"Optional installer; no automatic changes"),
         ];
+        // MSIX PowerShell may expose an execution alias rather than a Program Files installation.
+        // Unlike Python's Store placeholder, this is shown as a candidate, not a verified tool.
+        if let Some(alias) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+            .map(|p| p.join("Microsoft").join("WindowsApps").join("pwsh.exe"))
+            .filter(|p| p.is_file()) {
+            if let Some(tool) = result.iter_mut().find(|t| t.id == "pwsh" && t.paths.is_empty()) {
+                tool.paths.push(alias.to_string_lossy().into_owned());
+                tool.note = "Windows app execution alias found; actual PowerShell version and runner access still require validation".into();
+            }
+        }
         let mut msvc_paths = Vec::new();
         if let Some(exe) = vswhere {
             let mut cmd = std::process::Command::new(exe);
@@ -156,6 +166,9 @@ fn valid_tool_version(version: &str) -> bool {
     let parts: Vec<_> = version.split('.').collect();
     parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.len() <= 5 && p.bytes().all(|b|b.is_ascii_digit()))
 }
+fn winget_already_installed(code: Option<i32>) -> bool {
+    code == Some(0x8A150061u32 as i32)
+}
 fn winget_package(id: &str) -> Option<&'static str> {
     match id {
         "go" => Some("GoLang.Go"),
@@ -198,6 +211,7 @@ pub async fn setup_missing_build_tools(state: tauri::State<'_, crate::AppState>,
         if missing.iter().any(|id|id!="wix") && winget.is_none() { return Err("Windows Package Manager not found. Use Official setup instead.".into()); }
         tauri::async_runtime::spawn_blocking(move || {
             let mut installed = Vec::new();
+            let mut already_present = Vec::new();
             for id in missing {
                 if id == "wix" {
                     let exe = dotnet.as_ref().ok_or("Missing .NET SDK")?;
@@ -224,12 +238,16 @@ pub async fn setup_missing_build_tools(state: tauri::State<'_, crate::AppState>,
                 let status = std::process::Command::new(winget.as_ref().ok_or("Missing WinGet")?)
                     .args(["install", "--id", package, "--exact", "--source", "winget", "--no-upgrade", "--accept-source-agreements", "--accept-package-agreements"])
                     .status().map_err(|e| e.to_string())?;
+                if winget_already_installed(status.code()) {
+                    already_present.push(id);
+                    continue;
+                }
                 if !status.success() {
-                    return Err(format!("Setup stopped at {id}: {status}. Completed before error: {}. No automatic retry.", installed.join(", ")));
+                    return Err(format!("Setup stopped at {id}: {status}. Installed: {}. Already registered: {}. No automatic retry.", installed.join(", "), already_present.join(", ")));
                 }
                 installed.push(id);
             }
-            Ok(format!("Setup completed: {}. Fully restart Buildverra and its daemon, then recheck the runner environment.", installed.join(", ")))
+            Ok(format!("Setup finished. Installed: {}. Already registered by WinGet (runner access not yet verified): {}. Restart Buildverra and its daemon, then recheck.", installed.join(", "), already_present.join(", ")))
         }).await.map_err(|e| e.to_string())?
     }
 }
@@ -237,6 +255,12 @@ pub async fn setup_missing_build_tools(state: tauri::State<'_, crate::AppState>,
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recognizes_only_already_installed_hresult() {
+        assert!(winget_already_installed(Some(0x8A150061u32 as i32)));
+        assert!(!winget_already_installed(Some(1)));
+        assert!(!winget_already_installed(None));
+    }
     #[test]
     fn setup_allowlist_rejects_untrusted_package_ids() {
         assert_eq!(winget_package("go"), Some("GoLang.Go"));

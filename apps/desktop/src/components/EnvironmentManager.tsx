@@ -59,9 +59,12 @@ export function EnvironmentManager({ scope = "station", owner, repo }: { scope?:
     try {
       const dirs = extra.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).slice(0,16);
       setNotice(await invoke<string>("setup_missing_build_tools", { tools: missing.map(t=>t.id), extraDirs: dirs, wixVersion: wixVersion.trim() || null }));
+    } catch(e) {
+      setNotice("Setup interrupted: "+String(e));
+    } finally {
       await inspect();
-    } catch(e) { setError(String(e)); }
-    finally { setSettingUp(false); }
+      setSettingUp(false);
+    }
   }
   async function installer(t: ToolCheck) {
     if (!window.confirm("Open the official download page for " + t.name + "? Buildverra will not install or replace anything automatically.")) return;

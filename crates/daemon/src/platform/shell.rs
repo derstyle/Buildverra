@@ -64,6 +64,8 @@ pub fn resolve_shell_path() -> Option<String> {
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
         essential_dirs.push(local.join("Programs").join("nodejs"));
         essential_dirs.push(local.join("Programs").join("Git").join("cmd"));
+        let aliases = local.join("Microsoft").join("WindowsApps");
+        if aliases.join("pwsh.exe").is_file() { essential_dirs.push(aliases); }
     }
     let mut path = current;
     for dir in &essential_dirs {

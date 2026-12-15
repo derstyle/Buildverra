@@ -6,6 +6,7 @@ import { useAuth } from "../hooks/useAuth";
 import { api } from "../api/commands";
 import type { LogEntry } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { EnvironmentManager } from "../components/EnvironmentManager";
 import { JobProgress } from "../components/JobProgress";
 import { DockerBadge } from "../components/DockerBadge";
 import { useJobSteps } from "../hooks/useJobSteps";
@@ -190,10 +191,10 @@ function JobProgressBar({
   return (
     <div style={{ minHeight: 44 }}>
       <div className="glow-bar-track" role="progressbar" aria-label="Build active, completion unknown">
-        <div className="glow-bar-fill-indeterminate" />
+        <div className="glow-bar-fill-indeterminate" style={{animationDuration:"3s"}} />
       </div>
       <div className="text-muted" style={{ fontSize: 11, marginTop: 6, display: "flex", gap: 8, justifyContent: "space-between" }}>
-        <span title={currentStep} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentStep || "Waiting for step details"}</span>
+        <span title={currentStep} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{currentStep || "Build active · waiting for step details"}</span>
         <span style={{ flexShrink: 0 }}>{elapsed} elapsed</span>
       </div>
     </div>
@@ -280,6 +281,7 @@ export function RunnerDetail() {
 
   const [logsHeight, setLogsHeight] = useState(140);
   const [logsCollapsed, setLogsCollapsed] = useState(false);
+  const [showEnvironment, setShowEnvironment] = useState(false);
   const [stepsHeight, setStepsHeight] = useState(300);
   const [stepsCollapsed, setStepsCollapsed] = useState(false);
   const [historyCollapsed, setHistoryCollapsed] = useState(false);
@@ -708,6 +710,14 @@ export function RunnerDetail() {
         </div>
 
         {isLabQueueRunner(runner) && <PendingLabJobs key={config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
+
+        <div className="card" style={{padding:"10px 14px",flex:"none"}}>
+          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
+            <span className="text-muted">Native build tools · check installed environment before building</span>
+            <button className="btn btn-secondary" onClick={()=>setShowEnvironment(v=>!v)}>{showEnvironment?"Close check":"Check environment"}</button>
+          </div>
+          {showEnvironment && <EnvironmentManager key={config.id} scope={config.id}/>}
+        </div>
 
         {/* Runner Process Logs — full width */}
         <div

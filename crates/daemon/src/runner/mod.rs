@@ -815,6 +815,7 @@ impl RunnerManager {
                         {
                             let mut map = manager.runners.write().await;
                             if let Some(r) = map.get_mut(runner_id) {
+                                if r.current_job.as_deref() == Some(job_name.as_str()) { continue; }
                                 r.state = RunnerState::Busy;
                                 r.current_job = Some(job_name.clone());
                                 r.job_started_at = Some(chrono::Utc::now());
@@ -839,6 +840,7 @@ impl RunnerManager {
                         });
                     }
                     Some(JobEvent::Completed { succeeded, result }) => {
+                        if !manager.runners.read().await.get(runner_id).is_some_and(|r| r.current_job.is_some()) { continue; }
                         // Capture steps before stopping the watcher
                         let steps = step_watcher
                             .get_steps(runner_id)
@@ -1650,6 +1652,7 @@ impl RunnerManager {
                             let work_dir = {
                                 let mut map = runners.write().await;
                                 if let Some(r) = map.get_mut(&rid) {
+                                    if r.current_job.as_deref() == Some(job_name.as_str()) { continue; }
                                     r.state = RunnerState::Busy;
                                     r.current_job = Some(job_name.clone());
                                     r.job_started_at = Some(chrono::Utc::now());
@@ -1678,6 +1681,7 @@ impl RunnerManager {
                             }
                         }
                         Some(JobEvent::Completed { succeeded, result }) => {
+                            if !runners.read().await.get(&rid).is_some_and(|r| r.current_job.is_some()) { continue; }
                             let steps_data = step_watcher
                                 .get_steps(&rid)
                                 .await

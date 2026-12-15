@@ -197,6 +197,7 @@ pub fn run() {
             job_artifacts::install_job_msi,
             environment::inspect_build_environment,
             environment::open_build_tool_installer,
+            environment::setup_missing_build_tools,
             commands::daemon_available,
             commands::start_daemon,
             commands::stop_daemon,

@@ -61,6 +61,9 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
     try {
       const current = (await api.listRunners()).find(r => r.config.id === runner.config.id);
       if (!current) throw new Error("Lab runner no longer available.");
+      if (performance === "maximum" && runners.some(r=>r.config.id!==current.config.id && r.state==="busy")) {
+        if (!window.confirm("Another runner is building. Maximum may reduce overall throughput. Continue?")) return;
+      }
       if (current.state === "offline") await api.startRunner(current.config.id);
       else if (current.state !== "online") throw new Error("Lab runner is not idle.");
       const result = await invoke<{ accepted: boolean; previous_run_id: number | null }>("lab_build_dispatch", { target, performance });

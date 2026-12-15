@@ -7,6 +7,7 @@ pub struct ToolCheck {
     name: String,
     paths: Vec<String>,
     note: String,
+    on_path: bool,
 }
 
 fn add_dir(dirs: &mut Vec<PathBuf>, p: PathBuf) {
@@ -44,7 +45,7 @@ fn find_files(dirs: &[PathBuf], names: &[&str]) -> Vec<String> {
 }
 
 fn check(id: &str, name: &str, dirs: &[PathBuf], names: &[&str], note: &str) -> ToolCheck {
-    ToolCheck { id: id.into(), name: name.into(), paths: find_files(dirs, names), note: note.into() }
+    ToolCheck { id: id.into(), name: name.into(), paths: find_files(dirs, names), note: note.into(), on_path: false }
 }
 
 #[tauri::command]
@@ -54,6 +55,7 @@ pub async fn inspect_build_environment(extra_dirs: Vec<String>) -> Result<Vec<To
         if let Some(path) = std::env::var_os("PATH") {
             for dir in std::env::split_paths(&path) { add_dir(&mut dirs, dir); }
         }
+        let path_dirs = dirs.clone();
         for entry in extra_dirs.iter().take(16) {
             let dir = PathBuf::from(entry.trim());
             if !dir.is_absolute() { continue; }
@@ -61,13 +63,15 @@ pub async fn inspect_build_environment(extra_dirs: Vec<String>) -> Result<Vec<To
             add_dir(&mut dirs, dir.join("Scripts"));
             add_dir(&mut dirs, dir.join("bin"));
         }
-        for variable in ["USERPROFILE", "CARGO_HOME", "VIRTUAL_ENV", "CONDA_PREFIX", "NVM_HOME", "NVM_SYMLINK"] {
+        for variable in ["USERPROFILE", "CARGO_HOME", "VIRTUAL_ENV", "CONDA_PREFIX", "NVM_HOME", "NVM_SYMLINK", "GOROOT", "DOTNET_ROOT"] {
             if let Some(base) = std::env::var_os(variable).map(PathBuf::from) {
                 add_dir(&mut dirs, base.clone());
                 add_dir(&mut dirs, base.join("bin"));
                 add_dir(&mut dirs, base.join("Scripts"));
                 if variable == "USERPROFILE" {
                     add_dir(&mut dirs, base.join(".cargo").join("bin"));
+                    add_dir(&mut dirs, base.join(".dotnet").join("tools"));
+                    add_dir(&mut dirs, base.join("go").join("bin"));
                     add_dir(&mut dirs, base.join("miniconda3"));
                     add_dir(&mut dirs, base.join("anaconda3"));
                 }
@@ -82,6 +86,8 @@ pub async fn inspect_build_environment(extra_dirs: Vec<String>) -> Result<Vec<To
         for variable in ["ProgramFiles", "ProgramFiles(x86)"] {
             if let Some(base) = std::env::var_os(variable).map(PathBuf::from) {
                 add_dir(&mut dirs, base.join("nodejs"));
+                add_dir(&mut dirs, base.join("Go").join("bin"));
+                add_dir(&mut dirs, base.join("dotnet"));
                 add_dir(&mut dirs, base.join("Git").join("cmd"));
                 add_dir(&mut dirs, base.join("PowerShell").join("7"));
                 let candidate = base.join("Microsoft Visual Studio").join("Installer").join("vswhere.exe");
@@ -89,6 +95,9 @@ pub async fn inspect_build_environment(extra_dirs: Vec<String>) -> Result<Vec<To
             }
         }
         let mut result = vec![
+            check("go","Go",&dirs,&["go.exe"],"Go compiler; check the project-required version before building"),
+            check("wix","WiX",&dirs,&["wix.exe"],"MSI toolset; check the exact version required by the workflow"),
+            check("dotnet",".NET",&dirs,&["dotnet.exe"],"Optional runtime / SDK for .NET tools"),
             check("git","Git",&dirs,&["git.exe"],"Source checkout"),
             check("python","Python",&dirs,&["python.exe","python3.exe"],"Existing Python, virtualenv or Conda; no environment changes"),
             check("rust","Rust",&dirs,&["rustc.exe"],"Stable MSVC toolchain must be verified before a build"),
@@ -115,7 +124,10 @@ pub async fn inspect_build_environment(extra_dirs: Vec<String>) -> Result<Vec<To
                 }
             }
         }
-        result.push(ToolCheck { id: "msvc".into(), name: "Visual Studio C++ Build Tools".into(), paths: msvc_paths, note: "MSVC x86/x64 component via vswhere; Windows SDK still requires verification".into() });
+        result.push(ToolCheck { id: "msvc".into(), name: "Visual Studio C++ Build Tools".into(), paths: msvc_paths, on_path: false, note: "MSVC x86/x64 component via vswhere; Windows SDK still requires verification".into() });
+        for tool in &mut result {
+            tool.on_path = tool.paths.iter().any(|file| Path::new(file).parent().is_some_and(|parent| path_dirs.iter().any(|p| p.to_string_lossy().eq_ignore_ascii_case(&parent.to_string_lossy()))));
+        }
         Ok::<_, String>(result)
     }).await.map_err(|e| e.to_string())?
 }
@@ -124,6 +136,9 @@ pub async fn inspect_build_environment(extra_dirs: Vec<String>) -> Result<Vec<To
 pub fn open_build_tool_installer(app: tauri::AppHandle, tool: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let url = match tool.as_str() {
+        "go" => "https://go.dev/dl/",
+        "wix" => "https://docs.firegiant.com/wix/using-wix/",
+        "dotnet" => "https://dotnet.microsoft.com/download",
         "git" => "https://git-scm.com/download/win",
         "python" => "https://www.python.org/downloads/windows/",
         "rust" | "cargo" => "https://rustup.rs/",
@@ -136,9 +151,64 @@ pub fn open_build_tool_installer(app: tauri::AppHandle, tool: String) -> Result<
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
+
+fn winget_package(id: &str) -> Option<&'static str> {
+    match id {
+        "go" => Some("GoLang.Go"),
+        "git" => Some("Git.Git"),
+        "pwsh" => Some("Microsoft.PowerShell"),
+        _ => None,
+    }
+}
+
+/// Explicit, bounded setup of allowlisted packages only. Never upgrade or replace detected tools.
+#[tauri::command]
+pub async fn setup_missing_build_tools(state: tauri::State<'_, crate::AppState>, tools: Vec<String>, extra_dirs: Vec<String>) -> Result<String, String> {
+    #[cfg(not(windows))]
+    { let _ = (state, tools, extra_dirs); return Err("Windows setup only".into()); }
+    #[cfg(windows)]
+    {
+        static SETUP: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _guard = SETUP.try_lock().map_err(|_| "Setup already running".to_string())?;
+        if tools.is_empty() || tools.len() > 3 || tools.iter().any(|t| winget_package(t).is_none()) {
+            return Err("Unsupported setup request".into());
+        }
+        let client = state.client.lock().await.clone_connection();
+        if client.list_runners().await?.iter().any(|r| r.state != "offline") {
+            return Err("Stop all runners before changing the build environment. No jobs were stopped.".into());
+        }
+        let inventory = inspect_build_environment(extra_dirs).await?;
+        let missing: Vec<_> = tools.into_iter().filter(|id| inventory.iter().any(|t| t.id == *id && t.paths.is_empty())).collect();
+        if missing.is_empty() { return Ok("Existing tools found. Nothing installed.".into()); }
+        let winget = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+            .map(|p| p.join("Microsoft").join("WindowsApps").join("winget.exe"))
+            .filter(|p| p.is_file()).ok_or("Windows Package Manager not found. Use Official setup instead.")?;
+        tauri::async_runtime::spawn_blocking(move || {
+            let mut installed = Vec::new();
+            for id in missing {
+                let package = winget_package(&id).ok_or("Unsupported tool")?;
+                let status = std::process::Command::new(&winget)
+                    .args(["install", "--id", package, "--exact", "--source", "winget", "--no-upgrade", "--accept-source-agreements", "--accept-package-agreements"])
+                    .status().map_err(|e| e.to_string())?;
+                if !status.success() {
+                    return Err(format!("Setup stopped at {id}: {status}. Completed before error: {}. No automatic retry.", installed.join(", ")));
+                }
+                installed.push(id);
+            }
+            Ok(format!("Setup completed: {}. Fully restart Buildverra and its daemon, then recheck the runner environment.", installed.join(", ")))
+        }).await.map_err(|e| e.to_string())?
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn setup_allowlist_rejects_untrusted_package_ids() {
+        assert_eq!(winget_package("go"), Some("GoLang.Go"));
+        assert_eq!(winget_package("wix"), None);
+        assert_eq!(winget_package("arbitrary.package"), None);
+    }
     #[test]
     fn rejects_relative_search_directories() {
         let mut dirs = Vec::new();

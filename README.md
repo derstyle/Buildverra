@@ -35,6 +35,8 @@ The inherited automated workflows are archived under `docs/upstream-workflows` a
 
 ## License and credits
 
+**Thank you, aGallea, for HomeRun.** Buildverra would not exist in this form without your Rust daemon, desktop UI and runner management foundation. We want our improvements to build on your work visibly, not hide its origins.
+
 MIT. Original Copyright (c) 2026 aGallea. See [LICENSE](LICENSE). Buildverra is an independent fork, not an official GitHub or HomeRun product. Third-party dependencies and assets remain subject to their own terms.
 
 Part of the emerging Verra software family.

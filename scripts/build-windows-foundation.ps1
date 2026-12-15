@@ -48,6 +48,7 @@ for name in tracked:
     def preserve(m):
         saved.append(m.group(0))
         return f"__BV_PRESERVE_{len(saved)-1}__"
+    s = re.sub(r'\{\/\* BEGIN ORIGINAL PROJECT CREDIT \*\/\}[\s\S]*?\{\/\* END ORIGINAL PROJECT CREDIT \*\/\}', preserve, s)
     s = re.sub(r'(?:ghcr\.io|docker\.io)/[A-Za-z0-9_./:\-]+|(?:©|Copyright)[^\r\n"<>]*HomeRun[^\r\n"<>]*', preserve, s)
     s = re.sub(r'https://github\.com/aGallea/homerun(?=[/"\s]|$)', 'https://github.com/derstyle/Buildverra', s)
     s = rename(s)
@@ -68,13 +69,15 @@ cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
 cfg["productName"] = "Buildverra"
 cfg["version"] = "0.0.8"
 cfg["identifier"] = "com.dampfradlabs.buildverra"
-cfg["bundle"]["copyright"] = "Copyright 2026 HomeRun contributors; Buildverra modifications by dampfrad-LABS"
+cfg["bundle"]["copyright"] = "Copyright 2026 aGallea (HomeRun); Buildverra modifications by dampfrad-LABS"
 cfg["bundle"]["publisher"] = "dampfrad-LABS"
 cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 # Product-facing About version is the preview version; inherited engine stays 0.9.1.
 p = root / "apps/desktop/src-tauri/src/lib.rs"
 s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.8 (Developer Preview)".into()),')
 s = s.replace('"com.buildverra.app"', '"com.dampfradlabs.buildverra"')
+s = s.replace('© 2026 HomeRun contributors', '© 2026 aGallea (HomeRun); Buildverra by dampfrad-LABS')
+s = s.replace('Manage GitHub Actions self-hosted runners', 'Based on HomeRun 0.9.1 by aGallea. Thank you for the open-source foundation.')
 p.write_text(s, encoding="utf-8")
 # Use the registered Buildverra public OAuth client ID; no client secret is embedded.
 p = root / "crates/daemon/src/auth/mod.rs"

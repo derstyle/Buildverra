@@ -654,59 +654,42 @@ export function Settings() {
         </div>
       </section>
 
-      {/* About */}
+      {/* BEGIN ORIGINAL PROJECT CREDIT */}
       <section style={{ paddingBottom: 24 }}>
         <SectionHeader title="About" />
         <div className="card" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <img
-              src="/icon.png"
-              alt="HomeRun"
-              style={{ width: 40, height: 40, borderRadius: 10 }}
-            />
+            <img src="/icon.png" alt="Buildverra" style={{ width: 48, height: 48, borderRadius: 10 }} />
             <div>
-              <div style={{ fontWeight: 600, fontSize: 14, color: "var(--text-primary)" }}>
-                HomeRun
-              </div>
-              <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                v{appVersion} &middot; MIT &middot;{" "}
-                <a
-                  href="https://github.com/aGallea"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  style={{ color: "var(--accent-blue)", textDecoration: "none" }}
-                >
-                  aGallea
-                </a>
-              </div>
+              <strong>Buildverra</strong>
+              <div className="text-muted" style={{ fontSize: 12 }}>v{appVersion} · Developer Preview · MIT · dampfrad-LABS</div>
             </div>
           </div>
-
-          <div
-            style={{
-              display: "flex",
-              gap: 8,
-              flexWrap: "wrap",
-            }}
-          >
-            <AboutLink href="https://github.com/aGallea/homerun" icon={<GitHubIcon />}>
-              Repository
-            </AboutLink>
-            <AboutLink
-              href="https://github.com/aGallea/homerun/issues/new?template=bug_report.md"
-              icon={<BugIcon />}
-            >
-              Report Bug
-            </AboutLink>
-            <AboutLink
-              href="https://github.com/aGallea/homerun/issues/new?template=feature_request.md"
-              icon={<FeatureIcon />}
-            >
-              Feature Request
-            </AboutLink>
+          <div style={{ borderTop: "1px solid var(--border)", paddingTop: 16, display: "grid", gap: 8 }}>
+            <strong>Built on the shoulders of HomeRun</strong>
+            <div className="text-muted" style={{ fontSize: 13, lineHeight: 1.65 }}>
+              Based on <a href="https://github.com/aGallea/homerun" target="_blank" rel="noopener noreferrer">HomeRun 0.9.1</a>, originally created by <a href="https://github.com/aGallea" target="_blank" rel="noopener noreferrer">aGallea</a> (© 2026).
+              Its Rust daemon, Tauri desktop application and self-hosted GitHub Actions runner management laid the foundation for Buildverra.
+              Thank you for making this work available as open source and giving independent developers a starting point to build on.
+            </div>
+            <div className="text-muted" style={{ fontSize: 12, lineHeight: 1.6 }}>
+              Buildverra is an independent MIT-licensed fork by dampfrad-LABS, extending the foundation with Windows packaging, resource monitoring, local compiler caches and local build artifacts. Not an official HomeRun or GitHub product.
+            </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <AboutLink href="https://github.com/aGallea/homerun" icon={<GitHubIcon />}>Original HomeRun project</AboutLink>
+              <AboutLink href="https://github.com/aGallea" icon={<GitHubIcon />}>Original developer</AboutLink>
+              <AboutLink href="https://github.com/aGallea/homerun/commit/64915abdd2dc437edb8debc2785322394ba6a32d" icon={<GitHubIcon />}>Upstream foundation</AboutLink>
+            </div>
+          </div>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <AboutLink href="https://github.com/derstyle/Buildverra" icon={<GitHubIcon />}>Buildverra repository</AboutLink>
+            <AboutLink href="https://github.com/derstyle/Buildverra/issues/new" icon={<BugIcon />}>Report Bug</AboutLink>
+            <AboutLink href="https://github.com/derstyle/Buildverra/issues/new" icon={<FeatureIcon />}>Feature Request</AboutLink>
+            <AboutLink href="https://github.com/derstyle/Buildverra/blob/master/LICENSE" icon={<GitHubIcon />}>MIT License</AboutLink>
           </div>
         </div>
       </section>
+      {/* END ORIGINAL PROJECT CREDIT */}
     </div>
   );
 }

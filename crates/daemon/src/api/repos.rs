@@ -80,7 +80,12 @@ pub async fn lab_build_status(State(state): State<AppState>) -> Result<Json<serd
     Ok(Json(serde_json::json!({"runs":lab_runs(&client,&token).await?})))
 }
 
-pub async fn lab_build_dispatch(State(state): State<AppState>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
+pub async fn lab_build_dispatch(State(state): State<AppState>, Json(request): Json<serde_json::Value>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
+    let target = request["target"].as_str().unwrap_or("artifact-inspector");
+    let performance = request["performance"].as_str().unwrap_or("balanced");
+    if !matches!(target, "artifact-inspector" | "buildverra-007") || !matches!(performance, "background" | "balanced" | "maximum") {
+        return Err((StatusCode::BAD_REQUEST,"Unsupported Lab build target or performance profile".into()));
+    }
     let _guard = DISPATCH_LOCK.lock().await;
     let (client, token) = lab_client(&state).await?;
     let runs = lab_runs(&client,&token).await?;
@@ -89,7 +94,7 @@ pub async fn lab_build_dispatch(State(state): State<AppState>) -> Result<Json<se
     }
     let resp = client.post(format!("{LAB_API}/actions/workflows/{LAB_WORKFLOW}/dispatches"))
         .bearer_auth(&token).header("User-Agent","Buildverra")
-        .json(&serde_json::json!({"ref":"main","inputs":{"upload_to_github":false,"target":"artifact-inspector"}}))
+        .json(&serde_json::json!({"ref":"main","inputs":{"upload_to_github":false,"target":target,"performance":performance}}))
         .send().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
     if !resp.status().is_success() { return Err((StatusCode::BAD_GATEWAY,format!("GitHub dispatch failed: HTTP {}",resp.status()))); }
     Ok(Json(serde_json::json!({"accepted":true,"previous_run_id":runs.first().and_then(|r|r["id"].as_u64())})))

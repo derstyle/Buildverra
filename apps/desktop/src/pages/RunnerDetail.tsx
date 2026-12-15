@@ -11,6 +11,7 @@ import { DockerBadge } from "../components/DockerBadge";
 import { useJobSteps } from "../hooks/useJobSteps";
 import { useJobHistory } from "../hooks/useJobHistory";
 import { JobArtifactActions, useLocalJobArtifacts, distinctRunnerLogs } from "../components/JobArtifactActions";
+import { PendingLabJobs, isLabQueueRunner } from "../components/PendingLabJobs";
 
 function formatUptime(secs: number): string {
   if (secs < 60) return `${secs}s`;
@@ -730,6 +731,8 @@ export function RunnerDetail() {
             </div>
           </div>
         </div>
+
+        {isLabQueueRunner(runner) && <PendingLabJobs key={config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
 
         {/* Runner Process Logs — full width */}
         <div

@@ -197,7 +197,7 @@ export function RunnerTable({
               onDeleteGroup={onDeleteGroup}
               onScaleGroup={onScaleGroup}
               loading={isLoading}
-              readOnly={readOnly}
+              readOnly={readOnly||stale}
             />
             {isExpanded &&
               groupRunners.map((runner) => {
@@ -348,9 +348,9 @@ function RunnerRow({
   onClick: () => void;
 }) {
   const ram = memoryBytes == null ? "—" : memoryBytes >= 1073741824 ? (memoryBytes/1073741824).toFixed(1)+" GB" : Math.round(memoryBytes/1048576)+" MB";
-  if(cardLayout) return <article className="card" style={{padding:14,minWidth:0,display:"flex",flexDirection:"column",gap:10,borderColor:runner.state==="busy"&&!stale?"var(--accent-blue)":undefined}}>
+  if(cardLayout) return <article className="card runner-card" aria-label={runner.config.name} aria-busy={!!loading} style={{opacity:loading?0.6:1,padding:14,minWidth:0,display:"flex",flexDirection:"column",gap:10,borderColor:runner.state==="busy"&&!stale?"var(--accent-blue)":undefined}}>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,flexWrap:"wrap"}}>
-      <button type="button" className="font-mono" style={{background:"none",border:0,padding:0,color:"var(--text-primary)",fontSize:15,fontWeight:600,textAlign:"left",cursor:"pointer",overflowWrap:"anywhere"}} onClick={onClick}>{runner.config.name} ↗</button>
+      <button type="button" aria-label={runner.config.name} className="font-mono" style={{background:"none",border:0,padding:0,color:"var(--text-primary)",fontSize:15,fontWeight:600,textAlign:"left",cursor:"pointer",overflowWrap:"anywhere"}} onClick={onClick} disabled={loading}>{runner.config.name}<span aria-hidden="true"> ↗</span></button>
       {stale?<span className="text-muted">Last known: {runner.state}</span>:<StatusBadge state={runner.state}/>}
     </div>
     <div className="text-muted" style={{fontSize:12,overflowWrap:"anywhere"}}>{runner.config.repo_owner}/{runner.config.repo_name} {runner.config.mode==="container"&&<DockerBadge/>}{runner.config.mode==="service"&&<SvcBadge/>}</div>
@@ -430,7 +430,7 @@ function RunnerRow({
             runner.error_message ?? (runner.current_job ? `Busy: ${runner.current_job}` : undefined)
           }
         >
-          <StatusBadge state={runner.state} currentJob={runner.current_job ?? undefined} />
+          {stale?<span className="text-muted">Last known: {runner.state}</span>:<StatusBadge state={runner.state} currentJob={runner.current_job ?? undefined} />}
         </div>
         <div className="runner-col-actions" onClick={(e) => e.stopPropagation()}>
           {runner.state === "busy" ? (
@@ -444,7 +444,7 @@ function RunnerRow({
             onRestart={onRestart}
             onDelete={onDelete}
             loading={loading}
-            readOnly={readOnly}
+            readOnly={readOnly||stale}
           />
         </div>
       </div>

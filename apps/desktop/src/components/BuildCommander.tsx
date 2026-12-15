@@ -75,7 +75,7 @@ export function BuildCommander({ runner, runners, authenticated, onTools }: { ru
     finally { action.current = false; setBusy(false); }
   }
   const targetName = (t: string) => t === "artifact-inspector" ? "Artifact Inspector" : /^buildverra-\d+$/.test(t) ? "Buildverra 0.0." + Number(t.slice("buildverra-".length)) : "No build target available";
-  const label = runner.state === "busy" ? "Building: " + (runner.current_job || "current job") : pending ? "Requested — waiting for GitHub" : !displayed ? "Ready for first package" : displayed.status === "completed" ? (displayed.conclusion === "success" ? "Last Lab build completed" : "Last Lab build: " + displayed.conclusion) : displayed.status === "queued" ? "Queued — waiting for runner" : displayed.status === "in_progress" ? "Building…" : displayed.status;
+  const label = statusError ? "Build status unavailable" : runner.state === "busy" ? "Building: " + (runner.current_job || "current job") : pending ? "Requested — waiting for GitHub" : !displayed ? "Ready for first package" : displayed.status === "completed" ? (displayed.conclusion === "success" ? "Last Lab build completed" : "Last Lab build: " + displayed.conclusion) : displayed.status === "queued" ? "Queued — waiting for runner" : displayed.status === "in_progress" ? "Building…" : displayed.status;
   const queueSeconds = displayed?.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.run_started_at) - Date.parse(displayed.created_at))/1000)) : null;
   const runSeconds = displayed?.status === "completed" && displayed.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.updated_at) - Date.parse(displayed.run_started_at))/1000)) : null;
   if (!eligible) return <section className="card" style={{padding:10,marginTop:8}}>
@@ -100,7 +100,7 @@ export function BuildCommander({ runner, runners, authenticated, onTools }: { ru
       <label>Build <select value={target} disabled={runner.state==="busy"||busy||!!active||!!pending} onChange={e=>setTarget(e.target.value)}>{!targets.length && <option value="">Checking build catalog…</option>}{targets.map(t=><option key={t} value={t}>{targetName(t)}</option>)}</select></label>
       {target !== "artifact-inspector" && <label>Performance <select value={performance} disabled={runner.state==="busy"||busy||!!active||!!pending} onChange={e=>setPerformance(e.target.value)}><option value="background">Background</option><option value="balanced">Balanced</option><option value="maximum">Maximum</option></select></label>}
     </div>
-    <p style={{margin:"8px 0",fontWeight:600,color:runner.state==="busy"||pending||active?"var(--accent-yellow)":displayed?.conclusion==="success"?"var(--accent-green)":"var(--text-primary)"}}>{label}</p>
+    <p style={{margin:"5px 0",fontWeight:600,color:statusError?"var(--accent-yellow)":runner.state==="busy"||pending||active?"var(--accent-yellow)":displayed?.conclusion==="success"?"var(--accent-green)":"var(--text-primary)"}}>{label}</p>
     {!authenticated && <p className="text-muted" style={{fontSize:12}}>Sign in to GitHub first.</p>}
     {error && <p role="alert" style={{color:"var(--accent-red)"}}>{error}</p>}
     {statusError && <p role="alert" style={{color:"var(--accent-yellow)"}}>GitHub status unavailable: {statusError}</p>}

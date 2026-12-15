@@ -513,7 +513,7 @@ export function RunnerDetail() {
                 <>
                   <span style={{ color: "var(--border)" }}>|</span>
                   <div className="flex items-center gap-4" style={{ fontSize: 13 }}>
-                    <span style={{ color: "var(--text-secondary)" }}>CPU</span>
+                    <span title="Runner process tree CPU share of host" style={{display:"inline-flex",alignItems:"center",gap:4,color:"var(--text-secondary)"}}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/></svg>CPU</span>
                     <span
                       className="font-mono"
                       style={{ fontWeight: 600, color: cpuColor(cpuPercent) }}
@@ -522,7 +522,7 @@ export function RunnerDetail() {
                     </span>
                   </div>
                   <div className="flex items-center gap-4" style={{ fontSize: 13 }}>
-                    <span style={{ color: "var(--text-secondary)" }}>MEM</span>
+                    <span title="Runner process-tree memory, not total host RAM" style={{display:"inline-flex",alignItems:"center",gap:4,color:"var(--text-secondary)"}}><svg width="16" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><rect x="2" y="6" width="20" height="11" rx="2"/><path d="M6 9v5m4-5v5m4-5v5m4-5v5M6 17v3m4-3v3m4-3v3m4-3v3"/></svg>RAM</span>
                     <span
                       className="font-mono"
                       style={{ fontWeight: 600, color: "var(--accent-blue)" }}
@@ -549,6 +549,7 @@ export function RunnerDetail() {
                 </>
               )}
             </div>
+            <div style={{display:"flex",justifyContent:"flex-end",marginBottom:4}}><button className="btn btn-secondary" style={{fontSize:11,padding:"3px 8px"}} aria-expanded={showEnvironment} onClick={()=>setShowEnvironment(v=>!v)}>{showEnvironment?"Close tools":isLabQueueRunner(runner)&&runner.last_completed_job?.succeeded?"✓ Last build verified · Tools":"Build tools · Check"}</button></div>
             <BuildCommander key={config.id} runner={runner} runners={runners} authenticated={isAuthenticated}/>
           </div>
           {/* Right: Current Job card */}
@@ -718,13 +719,7 @@ export function RunnerDetail() {
 
         {runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={"queue-"+config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
 
-        <div className="card" style={{padding:"10px 14px",flex:"none"}}>
-          <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12}}>
-            <span className="text-muted">Native build tools · check installed environment before building</span>
-            <button className="btn btn-secondary" onClick={()=>setShowEnvironment(v=>!v)}>{showEnvironment?"Close check":"Check environment"}</button>
-          </div>
-          {showEnvironment && <EnvironmentManager key={config.id} scope={config.id} owner={config.repo_owner} repo={config.repo_name}/>}
-        </div>
+        {showEnvironment && <EnvironmentManager key={config.id} scope={config.id} owner={config.repo_owner} repo={config.repo_name}/>}
 
         {/* Runner Process Logs — full width */}
         <div
@@ -1251,7 +1246,7 @@ export function RunnerDetail() {
                           </a>
                         </div>
                       </div>
-                      <JobArtifactActions files={localJobArtifacts} runUrl={entry.run_url} succeeded={entry.succeeded} jobName={entry.job_name} allowInstall={runners.every(r => r.state === "offline")} />
+                      <JobArtifactActions hideInstalled files={localJobArtifacts} runUrl={entry.run_url} succeeded={entry.succeeded} jobName={entry.job_name} allowInstall={runners.every(r => r.state === "offline")} />
                       {isExpanded && hasSteps && (
                         <div
                           style={{

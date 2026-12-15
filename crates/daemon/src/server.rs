@@ -79,6 +79,7 @@ pub fn create_router(state: AppState) -> Router {
         .route("/auth/device", post(api::auth::start_device_flow))
         .route("/auth/device/poll", post(api::auth::poll_device_flow))
         .route("/repos", get(api::repos::list_repos))
+        .route("/lab/build", get(api::repos::lab_build_status).post(api::repos::lab_build_dispatch))
         .route(
             "/runners",
             get(api::runners::list_runners).post(api::runners::create_runner),

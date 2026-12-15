@@ -42,24 +42,50 @@ function Get-BvCsvSensors([string]$Path, [datetime]$Now) {
     finally { if ($reader) {$reader.Dispose()}; if ($stream) {$stream.Dispose()} }
 }
 
+function Get-BvMonitorDirectories {
+    $dirs = @()
+    foreach ($process in @(Get-Process -Name LibreHardwareMonitor -ErrorAction SilentlyContinue)) {
+        try { if ($process.Path) { $dirs += Split-Path -Parent $process.Path } } catch {}
+        # CIM sometimes exposes the path when Get-Process cannot read it.
+        try {
+            $p = Get-CimInstance Win32_Process -Filter ("ProcessId="+$process.Id) -ErrorAction SilentlyContinue
+            if ($p.ExecutablePath) { $dirs += Split-Path -Parent $p.ExecutablePath }
+        } catch {}
+    }
+    $dirs += Join-Path $env:LOCALAPPDATA 'Buildverra\thermal\0.9.6'
+    $packages = Join-Path $env:LOCALAPPDATA 'Microsoft\WinGet\Packages'
+    if (Test-Path -LiteralPath $packages) {
+        foreach ($pkg in @(Get-ChildItem -LiteralPath $packages -Directory -Filter 'LibreHardwareMonitor.LibreHardwareMonitor*' -ErrorAction SilentlyContinue)) {
+            $dirs += $pkg.FullName
+            $dirs += @(Get-ChildItem -LiteralPath $pkg.FullName -Directory -ErrorAction SilentlyContinue | ForEach-Object {$_.FullName})
+        }
+    }
+    if ($env:BV_THERMAL_LOG_DIR -and [IO.Path]::IsPathRooted($env:BV_THERMAL_LOG_DIR)) { $dirs += $env:BV_THERMAL_LOG_DIR }
+    $dirs | Where-Object { $_ } | Select-Object -Unique
+}
+function Get-BvMonitorLogs {
+    foreach ($dir in @(Get-BvMonitorDirectories)) {
+        if (Test-Path -LiteralPath $dir -PathType Container) {
+            Get-ChildItem -LiteralPath $dir -Filter 'LibreHardwareMonitorLog-*.csv' -File -ErrorAction SilentlyContinue
+        }
+    }
+}
 function Get-BvLiveCsvSensors {
     $running = @(Get-Process -Name LibreHardwareMonitor -ErrorAction SilentlyContinue)
     if (!$running.Count) { return }
-    $dirs = @()
-    foreach ($process in $running) {
-        try { if ($process.Path) { $dirs += Split-Path -Parent $process.Path } } catch {}
-    }
-    # Elevated monitor paths may be inaccessible from a normal-user app.
-    $dirs += Join-Path $env:LOCALAPPDATA 'Buildverra\thermal\0.9.6'
     $now = Get-Date
-    $files = @(foreach ($dir in ($dirs | Select-Object -Unique)) {
-        if (Test-Path -LiteralPath $dir -PathType Container) {
-            Get-ChildItem -LiteralPath $dir -Filter 'LibreHardwareMonitorLog-*.csv' -File -ErrorAction SilentlyContinue |
-                Where-Object { ($now.ToUniversalTime()-$_.LastWriteTimeUtc).TotalSeconds -le 40 }
-        }
-    })
+    $files = @(Get-BvMonitorLogs | Where-Object { ($now.ToUniversalTime()-$_.LastWriteTimeUtc).TotalSeconds -le 40 })
     foreach ($file in ($files | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 4)) {
         $values = @(Get-BvCsvSensors $file.FullName $now)
         if ($values.Count) { $values; return }
     }
+}
+function Get-BvThermalDiagnostic {
+    $running = @(Get-Process -Name LibreHardwareMonitor -ErrorAction SilentlyContinue)
+    $dirs = @(Get-BvMonitorDirectories)
+    $files = @(Get-BvMonitorLogs | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 4)
+    $latest = $files | Select-Object -First 1
+    $age = if ($latest) { [Math]::Round(([datetime]::UtcNow-$latest.LastWriteTimeUtc).TotalSeconds) } else { $null }
+    $state = if (!$running.Count) {'not_running'} elseif (!$latest) {'no_log'} elseif ($age -gt 40) {'stale_log'} elseif (@(Get-BvCsvSensors $latest.FullName (Get-Date)).Count) {'readable'} else {'no_valid_sample'}
+    @{state=$state; directories=$dirs; latest_log=if($latest){$latest.FullName}else{$null}; age_seconds=$age}
 }

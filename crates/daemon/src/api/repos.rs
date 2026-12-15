@@ -75,19 +75,50 @@ async fn lab_runs(client: &reqwest::Client, token: &str) -> Result<Vec<serde_jso
     })).collect())
 }
 
+// The private Lab controls the available targets; never dispatch arbitrary workflows.
+fn valid_lab_target(s: &str) -> bool {
+    if s == "artifact-inspector" { return true; }
+    let Some(n) = s.strip_prefix("buildverra-") else { return false; };
+    (3..=5).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit())
+        && n.parse::<u16>().is_ok_and(|v| v > 0)
+}
+async fn lab_targets(client: &reqwest::Client, token: &str) -> Result<Vec<String>, (StatusCode,String)> {
+    let resp = client.get(format!("{LAB_API}/contents/build-targets.json"))
+        .query(&[("ref","main")]).bearer_auth(token)
+        .header("User-Agent","Buildverra").header("Accept","application/vnd.github.raw+json")
+        .send().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if !resp.status().is_success() { return Err((StatusCode::BAD_GATEWAY,format!("Lab target catalog: HTTP {}",resp.status()))); }
+    let targets: Vec<String> = resp.json().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if targets.is_empty() || targets.len() > 200 || targets.iter().any(|t| !valid_lab_target(t)) {
+        return Err((StatusCode::BAD_GATEWAY,"Invalid Lab target catalog".into()));
+    }
+    Ok(targets)
+}
+
+#[cfg(test)]
+#[test]
+fn dynamic_targets_are_restricted_to_the_lab_naming_scheme() {
+    for s in ["artifact-inspector","buildverra-009","buildverra-010","buildverra-100"] { assert!(valid_lab_target(s)); }
+    for s in ["buildverra-000","other-repo","buildverra-../foo","buildverra-10;cmd","buildverra-99999"] { assert!(!valid_lab_target(s)); }
+}
+
 pub async fn lab_build_status(State(state): State<AppState>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
     let (client, token) = lab_client(&state).await?;
-    Ok(Json(serde_json::json!({"runs":lab_runs(&client,&token).await?})))
+    let runs = lab_runs(&client,&token).await?;
+    let targets = lab_targets(&client,&token).await?;
+    Ok(Json(serde_json::json!({"runs":runs,"targets":targets})))
 }
 
 pub async fn lab_build_dispatch(State(state): State<AppState>, Json(request): Json<serde_json::Value>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
     let target = request["target"].as_str().unwrap_or("artifact-inspector");
     let performance = request["performance"].as_str().unwrap_or("balanced");
-    if !matches!(target, "artifact-inspector" | "buildverra-007" | "buildverra-008" | "buildverra-009") || !matches!(performance, "background" | "balanced" | "maximum") {
+    if !valid_lab_target(target) || !matches!(performance, "background" | "balanced" | "maximum") {
         return Err((StatusCode::BAD_REQUEST,"Unsupported Lab build target or performance profile".into()));
     }
     let _guard = DISPATCH_LOCK.lock().await;
     let (client, token) = lab_client(&state).await?;
+    let targets = lab_targets(&client,&token).await?;
+    if !targets.iter().any(|t| t == target) { return Err((StatusCode::BAD_REQUEST,"Target is not in the current private Lab catalog".into())); }
     let runs = lab_runs(&client,&token).await?;
     if runs.iter().any(|r| r["status"].as_str() != Some("completed")) {
         return Err((StatusCode::CONFLICT,"A Lab package build is already active. Do not start it twice.".into()));

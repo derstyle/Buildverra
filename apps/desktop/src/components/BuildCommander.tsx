@@ -9,7 +9,8 @@ type Artifact = { run_id: string; attempt: string; name: string; bytes: number; 
 
 export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo[]; authenticated: boolean }) {
   const [runs, setRuns] = useState<Run[]>([]);
-  const [target, setTarget] = useState("buildverra-009");
+  const [target, setTarget] = useState("");
+  const [targets, setTargets] = useState<string[]>([]);
   const [performance, setPerformance] = useState("balanced");
   const [files, setFiles] = useState<Artifact[]>([]);
   const [showArchive, setShowArchive] = useState(false);
@@ -34,8 +35,11 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
     try {
       if (authenticated) {
         try {
-          const result = await invoke<{ runs: Run[] }>("lab_build_status");
-          setRuns(result.runs); setReady(true); setStatusError("");
+          const result = await invoke<{ runs: Run[]; targets: string[] }>("lab_build_status");
+          setRuns(result.runs);
+          setTargets(result.targets);
+          setTarget(current => result.targets.includes(current) ? current : (result.targets[0] ?? ""));
+          setReady(result.targets.length > 0); setStatusError("");
         } catch(e) { setReady(false); setStatusError(String(e)); }
       } else { setReady(false); }
       try {
@@ -52,7 +56,7 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
     if (pending && latest && latest.id !== pending.previous) setPending(null);
   }, [pending, latest]);
   async function start() {
-    if (action.current || busy || active || pending || !runner || !ready || !authenticated) return;
+    if (action.current || busy || active || pending || !runner || !ready || !authenticated || !targets.includes(target)) return;
     action.current = true; setBusy(true); setError("");
     try {
       const current = (await api.listRunners()).find(r => r.config.id === runner.config.id);
@@ -66,6 +70,7 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
     } catch (e) { setError(String(e)); void refresh(); }
     finally { action.current = false; setBusy(false); }
   }
+  const targetName = (t: string) => t === "artifact-inspector" ? "Artifact Inspector" : /^buildverra-\d+$/.test(t) ? "Buildverra 0.0." + Number(t.slice(10)) : "No build target available";
   const filtered = files.filter(f => (f.name + " " + f.run_id + " " + f.attempt).toLowerCase().includes(query.toLowerCase()));
   const pageSize = 5;
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -78,15 +83,15 @@ export function BuildCommander({ runners, authenticated }: { runners: RunnerInfo
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
       <div>
         <h2 style={{fontSize:18,margin:"0 0 6px"}}>Build Commander</h2>
-        <strong>{target === "buildverra-009" ? "Buildverra 0.09 · Self-build" : target === "buildverra-008" ? "Buildverra 0.08 · Self-build" : target === "buildverra-007" ? "Buildverra 0.07 · Self-build" : "Artifact Inspector 0.1"} · Private Lab</strong>
+        <strong>{targetName(target)} · Private Lab</strong>
         <p className="text-muted" style={{margin:"6px 0"}}>Automatic tests · local archive · no GitHub upload</p>
       </div>
-      <button className="btn btn-primary" disabled={!authenticated || !ready || !runner || !!active || !!pending || busy || !["offline","online"].includes(runner.state)} onClick={()=>void start()}>
+      <button className="btn btn-primary" disabled={!authenticated || !ready || !targets.includes(target) || !runner || !!active || !!pending || busy || !["offline","online"].includes(runner.state)} onClick={()=>void start()}>
         {busy?"Starting…":active||pending?"Build active":"Start build"}
       </button>
     </div>
     <div style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap",margin:"8px 0"}}>
-      <label>Build <select value={target} disabled={busy||!!active||!!pending} onChange={e=>setTarget(e.target.value)}><option value="buildverra-009">Buildverra 0.09</option><option value="buildverra-008">Buildverra 0.08</option><option value="buildverra-007">Buildverra 0.07</option><option value="artifact-inspector">Artifact Inspector</option></select></label>
+      <label>Build <select value={target} disabled={busy||!!active||!!pending} onChange={e=>setTarget(e.target.value)}>{!targets.length && <option value="">Checking build catalog…</option>}{targets.map(t=><option key={t} value={t}>{targetName(t)}</option>)}</select></label>
       {target !== "artifact-inspector" && <label>Performance <select value={performance} disabled={busy||!!active||!!pending} onChange={e=>setPerformance(e.target.value)}><option value="background">Background</option><option value="balanced">Balanced</option><option value="maximum">Maximum</option></select></label>}
     </div>
     <p style={{margin:"8px 0",fontWeight:600,color:pending||active?"var(--accent-yellow)":displayed?.conclusion==="success"?"var(--accent-green)":"var(--text-primary)"}}>{label}</p>

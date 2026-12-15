@@ -122,12 +122,10 @@ impl AuthManager {
 
     /// Remove the token from keychain and clear in-memory state.
     pub async fn logout(&self) -> Result<()> {
-        // Clear in-memory state first, then try keychain cleanup
+        // Do not report logout if the saved login cannot be removed.
         let mut state = self.state.write().await;
+        keychain::delete_token(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)?;
         *state = None;
-        drop(state);
-        // Best-effort keychain cleanup — don't fail if token wasn't in keychain
-        let _ = keychain::delete_token(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT);
         Ok(())
     }
 
@@ -234,11 +232,12 @@ impl AuthManager {
 
             if let Some(token) = poll.access_token {
                 let user = self.validate_token(&token).await?;
-                if let Err(e) = keychain::store_token(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, &token) {
-                    tracing::error!("Failed to store token in keychain: {e}");
-                } else {
-                    tracing::info!("Token stored in macOS Keychain");
+                keychain::store_token(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT, &token)
+                    .map_err(|e| anyhow!("Could not persist GitHub login locally: {e}"))?;
+                if keychain::get_token(KEYCHAIN_SERVICE, KEYCHAIN_ACCOUNT)?.as_deref() != Some(token.as_str()) {
+                    return Err(anyhow!("Saved GitHub login could not be read back"));
                 }
+                tracing::info!("GitHub login persisted and read back successfully");
                 let mut state = self.state.write().await;
                 *state = Some(AuthState {
                     token,

@@ -16,7 +16,7 @@ type DeviceFlowState =
   | { stage: "error"; message: string };
 
 export function Settings() {
-  const { auth, loading, loginWithToken, logout, refresh } = useAuth();
+  const { auth, loading, error: authConnectionError, loginWithToken, logout, refresh } = useAuth();
   const runnerContext = useOutletContext<RunnersContextType | null>();
 
   // Device flow state
@@ -187,6 +187,7 @@ export function Settings() {
         <SectionHeader title="Authentication" />
 
         <div className="card">
+          {authConnectionError && <p className="text-muted" role="status">Authentication service unavailable. Existing login is not removed. Retrying connection automatically.</p>}
           {loading ? (
             <p className="text-muted">Loading...</p>
           ) : auth.authenticated && auth.user ? (

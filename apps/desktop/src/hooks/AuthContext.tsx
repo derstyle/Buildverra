@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from "react";
+import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from "react";
 import type { AuthStatus } from "../api/types";
 import { api } from "../api/commands";
 
@@ -22,16 +22,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const refreshInFlight = useRef(false);
 
   const refresh = useCallback(async () => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
     try {
       setError(null);
       const status = await api.getAuthStatus();
       setAuth(status);
+      setLoading(false);
     } catch (e) {
+      // A starting/restarting daemon is not proof of logout.
       setError(String(e));
     } finally {
-      setLoading(false);
+      refreshInFlight.current = false;
     }
   }, []);
 

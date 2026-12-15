@@ -34,7 +34,7 @@ function Get-BvCsvSensors([string]$Path, [datetime]$Now) {
                 $value = 0.0
                 if (!$kind -or ![double]::TryParse($row[$i],[Globalization.NumberStyles]::Float,$culture,[ref]$value) -or [double]::IsNaN($value) -or [double]::IsInfinity($value) -or $value -le 0 -or $value -ge 150) { continue }
                 $name = if ($labels.Count -eq $ids.Count) {$labels[$i].Trim('"')} else {$id}
-                @{kind=$kind;name=$name;celsius=$value;source='LibreHardwareMonitor CSV'}
+                @{kind=$kind;name=$name;celsius=$value;source='LibreHardwareMonitor CSV';measuredAt=([DateTimeOffset]$stamp).ToUnixTimeMilliseconds()}
             }
             return
         }

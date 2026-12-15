@@ -89,7 +89,7 @@ pub async fn lab_build_dispatch(State(state): State<AppState>) -> Result<Json<se
     }
     let resp = client.post(format!("{LAB_API}/actions/workflows/{LAB_WORKFLOW}/dispatches"))
         .bearer_auth(&token).header("User-Agent","Buildverra")
-        .json(&serde_json::json!({"ref":"main","inputs":{"upload_to_github":false}}))
+        .json(&serde_json::json!({"ref":"main","inputs":{"upload_to_github":false,"target":"artifact-inspector"}}))
         .send().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
     if !resp.status().is_success() { return Err((StatusCode::BAD_GATEWAY,format!("GitHub dispatch failed: HTTP {}",resp.status()))); }
     Ok(Json(serde_json::json!({"accepted":true,"previous_run_id":runs.first().and_then(|r|r["id"].as_u64())})))

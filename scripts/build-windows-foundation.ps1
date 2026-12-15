@@ -1,4 +1,4 @@
-# Build Buildverra Developer Preview 0.0.6 from the HomeRun 0.9.1 foundation.
+# Build Buildverra Developer Preview 0.0.7 from the HomeRun 0.9.1 foundation.
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
@@ -66,14 +66,14 @@ for name in tracked:
 cfg_path = root / "apps/desktop/src-tauri/tauri.conf.json"
 cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
 cfg["productName"] = "Buildverra"
-cfg["version"] = "0.0.6"
+cfg["version"] = "0.0.7"
 cfg["identifier"] = "com.dampfradlabs.buildverra"
 cfg["bundle"]["copyright"] = "Copyright 2026 HomeRun contributors; Buildverra modifications by dampfrad-LABS"
 cfg["bundle"]["publisher"] = "dampfrad-LABS"
 cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 # Product-facing About version is the preview version; inherited engine stays 0.9.1.
 p = root / "apps/desktop/src-tauri/src/lib.rs"
-s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.6 (Developer Preview)".into()),')
+s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.7 (Developer Preview)".into()),')
 s = s.replace('"com.buildverra.app"', '"com.dampfradlabs.buildverra"')
 p.write_text(s, encoding="utf-8")
 # Use the registered Buildverra public OAuth client ID; no client secret is embedded.
@@ -272,45 +272,7 @@ s = s.replace(anchor, anchor + """
 p.write_text(s, encoding="utf-8")
 p = root / "apps/desktop/src/pages/Dashboard.tsx"
 s = p.read_text(encoding="utf-8")
-anchor = "      <RunnerTable\n"
-assert s.count(anchor) == 1
-s = s.replace(anchor, """      <section className="card" style={{ marginBottom: 20, padding: 18 }} aria-label="CPU Resource Monitor">
-        <h2 style={{ margin: "0 0 6px", fontSize: 17 }}>CPU Resource Monitor</h2>
-        <p className="text-muted" style={{ marginBottom: 12, fontSize: 12 }}>
-          Local machine · estimated native process attribution
-        </p>
-        {metrics?.resource_cpu ? (
-          <>
-            <div style={{ fontSize: 26, fontWeight: 700, marginBottom: 12 }}>
-              {metrics.resource_cpu.total_percent.toFixed(1)}% <span className="text-muted" style={{ fontSize: 13 }}>total CPU</span>
-            </div>
-            <div style={{ display: "flex", height: 18, overflow: "hidden", borderRadius: 6, background: "#475569" }}>
-              {[
-                [metrics.resource_cpu.buildverra_percent, "#459bf5"],
-                [metrics.resource_cpu.other_percent, "#e6a14b"],
-                [metrics.resource_cpu.free_percent, "#475569"],
-              ].map(([value, color], i) => <div key={i} style={{ width: value + "%", background: String(color) }} />)}
-            </div>
-            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", marginTop: 12 }}>
-              <span style={{ color: "#70baff" }}>Buildverra + native builds: {metrics.resource_cpu.buildverra_percent.toFixed(1)}%</span>
-              <span style={{ color: "#f0b765" }}>Other apps + system: {metrics.resource_cpu.other_percent.toFixed(1)}%</span>
-              <span>Free: {metrics.resource_cpu.free_percent.toFixed(1)}%</span>
-            </div>
-            <p className="text-muted" style={{ fontSize: 12, marginTop: 8 }}>
-              {metrics.resource_cpu.logical_processors} logical processors. Other includes unattributed processes.
-              {metrics.resource_cpu.free_percent < 15 ? " Low CPU headroom — additional builds may slow down." : ""}
-            </p>
-          </>
-        ) : (
-          <p className="text-muted">
-            CPU split unavailable (waiting for a compatible sample or container runner active).
-            {metrics?.system ? " Total CPU: " + metrics.system.cpu_percent.toFixed(1) + "%" : ""}
-          </p>
-        )}
-      </section>
 
-""" + anchor)
-p.write_text(s, encoding="utf-8")
 
 print("Buildverra product and runtime namespace prepared.")
 '@
@@ -381,7 +343,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
     } finally { Pop-Location }
     $msiRoot = Join-Path $root 'apps/desktop/src-tauri/target/release/bundle/msi'
     $msis = @(Get-ChildItem -LiteralPath $msiRoot -Filter '*.msi' -File)
-    if ($msis.Count -ne 1 -or $msis[0].Name -notlike 'Buildverra_0.0.6*') { throw 'Expected exactly one branded Buildverra 0.0.6 MSI.' }
+    if ($msis.Count -ne 1 -or $msis[0].Name -notlike 'Buildverra_0.0.7*') { throw 'Expected exactly one branded Buildverra 0.0.7 MSI.' }
     $out = Join-Path $root 'buildverra-foundation-output'
     New-Item -ItemType Directory -Force -Path $out | Out-Null
     Copy-Item $msis[0].FullName $out -Force

@@ -48,3 +48,33 @@ ConvertTo-Json -InputObject @($out) -Compress
     #[cfg(not(target_os = "windows"))]
     { Ok(serde_json::json!([])) }
 }
+
+/// Open the bundled upstream provider. No silent elevation or driver installation.
+#[tauri::command]
+pub async fn start_thermal_provider(app: tauri::AppHandle) -> Result<String, String> {
+    #[cfg(target_os = "windows")]
+    {
+        use tauri::Manager;
+        static START: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+        let _guard = START.lock().await;
+        let folder = app.path().resource_dir().map_err(|e| e.to_string())?.join("resources").join("thermal");
+        let provider = folder.join("LibreHardwareMonitor.exe");
+        if !provider.is_file() { return Err("Bundled provider not found. Repair the Buildverra installation.".into()); }
+        let root = std::env::var_os("SystemRoot").ok_or("Windows system directory unavailable")?;
+        let exe = std::path::PathBuf::from(root).join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
+        let script = r#"
+$ErrorActionPreference = 'Stop'
+if (Get-Process -Name LibreHardwareMonitor,OpenHardwareMonitor -ErrorAction SilentlyContinue) { exit 0 }
+Start-Process -FilePath $env:BV_THERMAL_EXE -WorkingDirectory $env:BV_THERMAL_DIR -WindowStyle Minimized
+"#;
+        let mut cmd = tokio::process::Command::new(exe);
+        cmd.creation_flags(0x08000000);
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+        cmd.env("BV_THERMAL_EXE", provider).env("BV_THERMAL_DIR", folder);
+        let result = tokio::time::timeout(std::time::Duration::from_secs(30), cmd.output()).await.map_err(|_| "Provider launch timed out".to_string())?.map_err(|e| e.to_string())?;
+        if !result.status.success() { return Err(format!("Provider could not start: {}", String::from_utf8_lossy(&result.stderr))); }
+        Ok("Sensor provider requested. Follow any upstream Windows/driver prompts; allow a few samples.".into())
+    }
+    #[cfg(not(target_os = "windows"))]
+    { let _ = app; Err("Bundled provider is Windows-only".into()) }
+}

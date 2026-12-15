@@ -87,6 +87,8 @@ Use a private repository and a trusted, preferably isolated build machine. Never
 
 ## License & credits
 
+**Thank you, aGallea.** Buildverra stands on the shoulders of HomeRun. The original Rust daemon, Tauri desktop UI and self-hosted runner management gave us a real starting point. Our goal is to extend that work for independent developers, not to obscure where it came from. Visit and support the [original project](https://github.com/aGallea/homerun) and its [creator](https://github.com/aGallea).
+
 An independent fork of [HomeRun 0.9.1](https://github.com/aGallea/homerun), upstream revision [64915ab](https://github.com/aGallea/homerun/commit/64915abdd2dc437edb8debc2785322394ba6a32d). Original copyright (c) 2026 aGallea and MIT license retained. [Original documentation](docs/HOMERUN-README.md). Not affiliated with GitHub or HomeRun.
 
 Built at **[dampfrad-LABS](https://dampfrad-labs.dampfrad-labs.workers.dev/buildverra/)** · independent development, part of the Verra family.

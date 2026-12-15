@@ -1,0 +1,49 @@
+// Read-only local telemetry. No driver installation, elevation, or build control.
+#[tauri::command]
+pub async fn thermal_snapshot() -> Result<serde_json::Value, String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::{os::windows::process::CommandExt, time::Duration};
+        let root = std::env::var_os("SystemRoot").ok_or("Windows system directory unavailable")?;
+        let exe = std::path::PathBuf::from(root).join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
+        let script = r#"
+$ErrorActionPreference = 'SilentlyContinue'
+$out = @()
+foreach ($ns in @('root\LibreHardwareMonitor','root\OpenHardwareMonitor')) {
+  $sensors = @(Get-CimInstance -Namespace $ns -ClassName Sensor -Filter "SensorType='Temperature'" -ErrorAction SilentlyContinue)
+  if ($sensors.Count -gt 0) {
+    foreach ($s in $sensors) {
+      $id = [string]$s.Identifier
+      $kind = if ($id -match '^/(intelcpu|amdcpu|cpu)/') {'CPU'} elseif ($id -match '^/(gpu|nvidiagpu|atigpu|intelgpu|amdgpu)') {'GPU'} elseif ($id -match '^/(hdd|ssd|nvme|storage)') {'SSD / drive'} else {''}
+      if ($kind -and $null -ne $s.Value -and [double]$s.Value -gt 0 -and [double]$s.Value -lt 150) {
+        $out += @{kind=$kind; name=[string]$s.Name; celsius=[double]$s.Value; source=$ns}
+      }
+    }
+    break
+  }
+}
+if (-not @($out | Where-Object {$_.kind -eq 'SSD / drive'}).Count) {
+  foreach ($disk in @(Get-PhysicalDisk -ErrorAction SilentlyContinue)) {
+    $counter = $disk | Get-StorageReliabilityCounter -ErrorAction SilentlyContinue
+    if ($null -ne $counter.Temperature -and $counter.Temperature -gt 0 -and $counter.Temperature -lt 150) {
+      $out += @{kind='SSD / drive'; name=[string]$disk.FriendlyName; celsius=[double]$counter.Temperature; source='Windows Storage'}
+    }
+  }
+}
+ConvertTo-Json -InputObject @($out) -Compress
+"#;
+        let mut cmd = tokio::process::Command::new(exe);
+        cmd.as_std_mut().creation_flags(0x08000000);
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", script]);
+        cmd.kill_on_drop(true);
+        let output = tokio::time::timeout(Duration::from_secs(8), cmd.output()).await
+            .map_err(|_| "Temperature sensor query timed out".to_string())?
+            .map_err(|e| e.to_string())?;
+        if !output.status.success() { return Err("Temperature sensor query failed".into()); }
+        let bytes = String::from_utf8_lossy(&output.stdout);
+        let data: serde_json::Value = serde_json::from_str(bytes.trim()).map_err(|e| e.to_string())?;
+        Ok(data)
+    }
+    #[cfg(not(target_os = "windows"))]
+    { Ok(serde_json::json!([])) }
+}

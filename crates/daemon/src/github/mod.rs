@@ -138,6 +138,18 @@ impl GitHubClient {
         Ok((matching, matched_labels))
     }
 
+    /// Remote idle preflight for an explicitly requested local application update.
+    pub async fn runner_idle_for_update(&self, owner: &str, repo: &str, name: &str) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct RunnerStatus { name: String, status: String, busy: bool }
+        #[derive(Deserialize)]
+        struct Response { runners: Vec<RunnerStatus> }
+        let route = format!("/repos/{owner}/{repo}/actions/runners");
+        let response: Response = self.octocrab.get(route, Some(&[("name", name), ("per_page", "100")])).await?;
+        let mut matches = response.runners.iter().filter(|r| r.name == name);
+        Ok(matches.next().is_some_and(|r| r.status == "online" && !r.busy) && matches.next().is_none())
+    }
+
     pub async fn get_runner_registration_token(
         &self,
         owner: &str,

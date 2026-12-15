@@ -1,3 +1,4 @@
+import { ThermalPanel } from "../components/ThermalMonitor";
 import { ResourceMonitor } from "../components/ResourceMonitor";
 import { useMemo, useState } from "react";
 import { useNavigate, useOutletContext } from "react-router-dom";
@@ -154,6 +155,7 @@ export function Dashboard() {
       </div>
 
       <ResourceMonitor metrics={metrics} />
+      <ThermalPanel />
 
       <RunnerTable
         runners={filtered}

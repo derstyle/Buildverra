@@ -1,4 +1,4 @@
-# Build Buildverra Developer Preview 0.0.5 from the HomeRun 0.9.1 foundation.
+# Build Buildverra Developer Preview 0.0.6 from the HomeRun 0.9.1 foundation.
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
@@ -66,14 +66,14 @@ for name in tracked:
 cfg_path = root / "apps/desktop/src-tauri/tauri.conf.json"
 cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
 cfg["productName"] = "Buildverra"
-cfg["version"] = "0.0.5"
+cfg["version"] = "0.0.6"
 cfg["identifier"] = "com.dampfradlabs.buildverra"
 cfg["bundle"]["copyright"] = "Copyright 2026 HomeRun contributors; Buildverra modifications by dampfrad-LABS"
 cfg["bundle"]["publisher"] = "dampfrad-LABS"
 cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 # Product-facing About version is the preview version; inherited engine stays 0.9.1.
 p = root / "apps/desktop/src-tauri/src/lib.rs"
-s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.5 (Developer Preview)".into()),')
+s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.6 (Developer Preview)".into()),')
 s = s.replace('"com.buildverra.app"', '"com.dampfradlabs.buildverra"')
 p.write_text(s, encoding="utf-8")
 # Use the registered Buildverra public OAuth client ID; no client secret is embedded.
@@ -381,7 +381,7 @@ if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
     } finally { Pop-Location }
     $msiRoot = Join-Path $root 'apps/desktop/src-tauri/target/release/bundle/msi'
     $msis = @(Get-ChildItem -LiteralPath $msiRoot -Filter '*.msi' -File)
-    if ($msis.Count -ne 1 -or $msis[0].Name -notlike 'Buildverra_0.0.5*') { throw 'Expected exactly one branded Buildverra 0.0.5 MSI.' }
+    if ($msis.Count -ne 1 -or $msis[0].Name -notlike 'Buildverra_0.0.6*') { throw 'Expected exactly one branded Buildverra 0.0.6 MSI.' }
     $out = Join-Path $root 'buildverra-foundation-output'
     New-Item -ItemType Directory -Force -Path $out | Out-Null
     Copy-Item $msis[0].FullName $out -Force

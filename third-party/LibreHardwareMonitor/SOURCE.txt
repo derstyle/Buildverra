@@ -1,0 +1,7 @@
+LibreHardwareMonitor v0.9.6 — unmodified upstream Windows distribution.
+Copyright its respective contributors. MPL-2.0; additional terms in THIRD-PARTY-NOTICES.txt.
+Corresponding upstream source: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/tree/v0.9.6
+Source archive: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/archive/refs/tags/v0.9.6.zip
+Original release: https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/tag/v0.9.6
+PawnIO and modules: https://github.com/namazso/PawnIO and https://github.com/namazso/PawnIO.Modules
+No changes to the upstream executable. Driver installation is separate and subject to upstream terms and Windows approval.

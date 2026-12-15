@@ -14,11 +14,25 @@ export function thermalPeak(sensors: Sensor[], kind: Kind): number | null {
   const values=sensors.filter(s=>s.kind===kind).map(s=>s.celsius);
   return values.length ? Math.max(...values) : null;
 }
+// Short organic-style wooden crackles: irregular, filtered transients, not a tone.
 function crackle(ctx: AudioContext) {
-  const buffer=ctx.createBuffer(1,Math.floor(ctx.sampleRate*0.65),ctx.sampleRate);
+  const rate=ctx.sampleRate;
+  const buffer=ctx.createBuffer(1,Math.floor(rate*1.1),rate);
   const a=buffer.getChannelData(0);
-  for(let i=0;i<a.length;i++){const t=i/ctx.sampleRate; const burst=Math.exp(-((t-.05)**2)/.00008)+.7*Math.exp(-((t-.27)**2)/.00012)+.5*Math.exp(-((t-.47)**2)/.00006);a[i]=(Math.random()*2-1)*burst*.12;}
-  const node=ctx.createBufferSource();node.buffer=buffer;node.connect(ctx.destination);node.start();
+  const pops=[0.09,0.17,0.39,0.58,0.64,0.88].map((t,i)=>({t:t+(Math.random()-.5)*.045,amp:.035+Math.random()*.065,decay:.003+Math.random()*.017,i}));
+  let low=0;
+  for(let i=0;i<a.length;i++){
+    const t=i/rate;const noise=Math.random()*2-1;
+    low+=.11*(noise-low);
+    let envelope=0;
+    for(const p of pops){const dt=t-p.t;if(dt>=0&&dt<.1)envelope+=p.amp*Math.min(1,dt/.0007)*Math.exp(-dt/p.decay);}
+    const fade=Math.min(1,t/.04,(1.1-t)/.1);
+    a[i]=fade*(low*.004+envelope*(.62*noise+.38*low));
+  }
+  const node=ctx.createBufferSource();node.buffer=buffer;
+  const filter=ctx.createBiquadFilter();filter.type="lowpass";filter.frequency.value=3100;filter.Q.value=.4;
+  node.connect(filter);filter.connect(ctx.destination);
+  node.onended=()=>{node.disconnect();filter.disconnect();};node.start();
 }
 export function ThermalProvider({children}:{children:ReactNode}) {
   const [sample,setSample]=useState<Sample>({sensors:[],error:"",sampledAt:null});
@@ -57,7 +71,7 @@ export function ThermalPanel({compact=false}:{compact?:boolean}) {
   const color=(kind:Kind,value:number|null)=>value===null?"var(--text-secondary)":value>=limits[kind]?"var(--accent-red)":"var(--accent-green)";
   if(compact)return <span title="Host temperatures; same PC shares sensors. Missing sensor is not zero." style={{display:"flex",gap:8,fontSize:11,color:hot?"var(--accent-red)":"var(--text-secondary)",flexWrap:"wrap"}}>{values.map(({kind,value})=><span key={kind} style={{color:color(kind,value)}}>{kind==="SSD / drive"?"Drive":kind} {value===null?"—":Math.round(value)+" °C"}</span>)}{hot&&<strong>THERMAL WARNING</strong>}</span>;
   return <section className="card" aria-label="Hardware temperatures" style={{padding:12,marginBottom:0,minHeight:140,height:"100%",boxSizing:"border-box",borderColor:hot?"var(--accent-red)":undefined}}>
-    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}><strong>Hardware temperatures · local host</strong><button className="btn btn-secondary" onClick={()=>void enableAudio()}>{audioEnabled?"Test fireplace warning":"Enable fireplace warning"}</button></div>
+    <div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:12,flexWrap:"wrap"}}><strong>Hardware temperatures · local host</strong><button className="btn btn-secondary" onClick={()=>void enableAudio()}>{audioEnabled?"Test warning sound":"Enable warning sound"}</button></div>
     <div style={{display:"flex",gap:14,flexWrap:"wrap",margin:"8px 0"}}>{values.map(({kind,value})=><div key={kind} style={{minWidth:65}}><div className="text-muted">{kind}</div><strong style={{fontSize:19,color:color(kind,value)}}>{value===null?"—":Math.round(value)+" °C"}</strong></div>)}</div>
     {hot&&<div role="alert" style={{color:"var(--accent-red)",fontWeight:600}}>THERMAL WARNING · check cooling. Builds continue.</div>}
     {sampledAt!==null && values.some(v=>v.value===null) && <div style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",fontSize:12,marginBottom:8}}><span className="text-muted">Sensors missing</span><button className="btn btn-secondary" onClick={()=>void import("@tauri-apps/plugin-shell").then(({open})=>open("https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases")).catch(()=>{})}>Setup ↗</button></div>}

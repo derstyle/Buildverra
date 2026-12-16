@@ -386,9 +386,18 @@ impl tower::Service<hyper::Uri> for NamedPipeConnector {
     fn call(&mut self, _uri: hyper::Uri) -> Self::Future {
         let pipe_name = self.pipe_name.clone();
         Box::pin(async move {
-            let client =
-                tokio::net::windows::named_pipe::ClientOptions::new().open(&pipe_name)?;
-            Ok(hyper_util::rt::TokioIo::new(client))
+            // A pipe instance can be busy while another local request connects.
+            // Retry connection only (never replay a request or a build dispatch).
+            let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+            loop {
+                match tokio::net::windows::named_pipe::ClientOptions::new().open(&pipe_name) {
+                    Ok(client) => return Ok(hyper_util::rt::TokioIo::new(client)),
+                    Err(e) if e.raw_os_error() == Some(231) && tokio::time::Instant::now() < deadline => {
+                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
         })
     }
 }

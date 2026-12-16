@@ -34,7 +34,8 @@ export function useRunners() {
       setError(null);
     } catch (e) {
       setError(String(e));
-      setRunners([]);
+      // Keep the last confirmed state. Consumers receive the connection error
+      // and must treat the snapshot as stale, not as a fresh empty runner list.
     } finally {
       inFlight.current = false;
       if (initialFetch.current) {
@@ -46,7 +47,7 @@ export function useRunners() {
 
   useEffect(() => {
     refresh();
-    const interval = setInterval(refresh, 2000);
+    const interval = setInterval(refresh, 4000);
     return () => clearInterval(interval);
   }, [refresh]);
 

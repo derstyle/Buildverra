@@ -125,20 +125,22 @@ pub async fn health_check() -> Result<bool, String> {
     // that may be hanging when the daemon is down.
     let check_client = crate::client::DaemonClient::default_socket();
     match tokio::time::timeout(
-        std::time::Duration::from_secs(2),
+        std::time::Duration::from_secs(8),
         check_client.health(),
     )
     .await
     {
         Ok(Ok(_)) => Ok(true),
-        _ => Ok(false),
+        Ok(Err(e)) => Err(format!("Daemon health request failed: {e}")),
+        Err(_) => Err("Daemon health response timed out after 8 seconds".into()),
     }
 }
 
 #[tauri::command]
 pub async fn list_runners(state: State<'_, AppState>) -> Result<Vec<RunnerInfo>, String> {
-    let client = state.client.lock().await;
-    client.list_runners().await
+    let client = state.client.lock().await.clone_connection();
+    tokio::time::timeout(std::time::Duration::from_secs(10), client.list_runners())
+        .await.map_err(|_| "Runner status response timed out after 10 seconds".to_string())?
 }
 
 #[tauri::command]

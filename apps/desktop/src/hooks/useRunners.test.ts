@@ -48,7 +48,7 @@ describe("useRunners", () => {
     expect(result.current.runners).toEqual(mockRunners);
   });
 
-  it("polls listRunners every 2 seconds", async () => {
+  it("polls listRunners every 4 seconds", async () => {
     renderHook(() => useRunners());
 
     // Flush the initial fetch (direct call, no timer)
@@ -59,12 +59,12 @@ describe("useRunners", () => {
     expect(afterInitial).toBeGreaterThanOrEqual(1);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
+      await vi.advanceTimersByTimeAsync(4000);
     });
     expect(vi.mocked(api.listRunners).mock.calls.length).toBe(afterInitial + 1);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
+      await vi.advanceTimersByTimeAsync(4000);
     });
     expect(vi.mocked(api.listRunners).mock.calls.length).toBe(afterInitial + 2);
   });
@@ -80,6 +80,18 @@ describe("useRunners", () => {
 
     expect(result.current.error).toBe("Error: fetch failed");
     expect(result.current.runners).toEqual([]);
+  });
+
+  it("retains confirmed runners during failed polling and recovers", async () => {
+    const { result } = renderHook(() => useRunners());
+    await act(async () => { await Promise.resolve(); });
+    vi.mocked(api.listRunners).mockRejectedValueOnce(new Error("pipe busy"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(result.current.runners).toEqual(mockRunners);
+    expect(result.current.error).toContain("pipe busy");
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(result.current.error).toBeNull();
+    expect(result.current.runners).toEqual(mockRunners);
   });
 
   it("deleteRunner adds to pendingActions and refreshes after", async () => {

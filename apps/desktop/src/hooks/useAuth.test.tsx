@@ -110,7 +110,7 @@ describe("useAuth", () => {
     expect(result.current.auth.user).toBeNull();
   });
 
-  it("polls getAuthStatus every 5 seconds", async () => {
+  it("polls getAuthStatus every 15 seconds", async () => {
     renderHook(() => useAuth(), { wrapper });
 
     await act(async () => {
@@ -121,7 +121,7 @@ describe("useAuth", () => {
     vi.mocked(api.getAuthStatus).mockClear();
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(5000);
+      await vi.advanceTimersByTimeAsync(15000);
     });
     expect(api.getAuthStatus).toHaveBeenCalledTimes(1);
   });

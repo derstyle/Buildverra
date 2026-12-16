@@ -42,14 +42,14 @@ describe("useMetrics", () => {
     expect(result.current.metrics).toEqual(mockMetrics);
   });
 
-  it("polls at default 2-second interval", async () => {
+  it("polls at default 4-second interval", async () => {
     renderHook(() => useMetrics());
 
     await flushPromises();
     expect(api.getMetrics).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2000);
+      await vi.advanceTimersByTimeAsync(4000);
     });
     expect(api.getMetrics).toHaveBeenCalledTimes(2);
   });

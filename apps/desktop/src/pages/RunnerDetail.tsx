@@ -323,7 +323,7 @@ export function RunnerDetail() {
   const canDelete = !isTransient && state !== "busy";
 
   async function doAction(fn: () => Promise<void>) {
-    if (deleting) return;
+    if (deleting || runnerConnectionError) return;
     setActionError(null);
     try {
       await fn();
@@ -335,6 +335,7 @@ export function RunnerDetail() {
   }
 
   async function handleDelete() {
+    if (runnerConnectionError) return;
     setConfirmDelete(false);
     setDeleting(true);
     try {
@@ -374,7 +375,7 @@ export function RunnerDetail() {
         <div className="flex items-center gap-16">
           {config.mode === "container" && <DockerBadge />}
           <ThermalPanel compact />
-          <StatusPill state={state} currentJob={current_job} />
+          {runnerConnectionError ? <span className="text-muted" title={runnerConnectionError}>Last known: {state}</span> : <StatusPill state={state} currentJob={current_job} />}
           {uptime_secs != null && (
             <span style={{ fontSize: 13, color: "var(--text-secondary)" }}>
               Uptime:{" "}
@@ -419,7 +420,7 @@ export function RunnerDetail() {
                   <button
                     className="btn btn-primary"
                     onClick={() => doAction(() => startRunner(config.id))}
-                    disabled={deleting}
+                    disabled={deleting || !!runnerConnectionError}
                   >
                     ▶ Start
                   </button>
@@ -428,7 +429,7 @@ export function RunnerDetail() {
                   <button
                     className="runner-action-btn"
                     onClick={() => doAction(() => stopRunner(config.id))}
-                    disabled={deleting}
+                    disabled={deleting || !!runnerConnectionError}
                   >
                     ■ Stop
                   </button>
@@ -436,14 +437,14 @@ export function RunnerDetail() {
                 <button
                   className="runner-action-btn"
                   onClick={() => doAction(() => restartRunner(config.id))}
-                  disabled={!canRestart || deleting}
+                  disabled={!canRestart || deleting || !!runnerConnectionError}
                 >
                   ↺ Restart
                 </button>
                 <button
                   className="runner-action-btn runner-action-btn-danger"
                   onClick={() => setConfirmDelete(true)}
-                  disabled={!canDelete || deleting}
+                  disabled={!canDelete || deleting || !!runnerConnectionError}
                 >
                   Delete
                 </button>
@@ -678,14 +679,14 @@ export function RunnerDetail() {
 
           </div>
           <div className="bv-cockpit-cell bv-cockpit-commander">
-            <BuildCommander key={config.id} runner={runner} runners={runners} authenticated={isAuthenticated} onTools={()=>setShowEnvironment(v=>!v)}/>
+            <BuildCommander key={config.id} runner={runner} runners={runners} authenticated={isAuthenticated && !runnerConnectionError} onTools={()=>setShowEnvironment(v=>!v)}/>
           </div>
         </div>
         <div className="bv-cockpit-artifact">
             {!current_job && runner.last_completed_job && <JobArtifactActions hideInstalled files={localJobArtifacts} runUrl={runner.last_completed_job.run_url} succeeded={runner.last_completed_job.succeeded} jobName={runner.last_completed_job.job_name} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>}
         </div>
 
-        {runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={"queue-"+config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
+        {!runnerConnectionError && runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={"queue-"+config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
 
         {showEnvironment && <section><button className="btn btn-secondary" onClick={()=>setShowEnvironment(false)}>Close tools</button><EnvironmentManager key={config.id} scope={config.id} owner={config.repo_owner} repo={config.repo_name}/></section>}
 

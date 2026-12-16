@@ -190,7 +190,8 @@ export function RunnerDetail() {
     runner?.state === "busy",
   );
   const { history, refresh: refreshHistory } = useJobHistory(id);
-  const localJobArtifacts = useLocalJobArtifacts();
+  const artifactRunner = runners.find(r => r.config.id === id);
+  const localJobArtifacts = useLocalJobArtifacts(artifactRunner?.config.repo_owner,artifactRunner?.config.repo_name);
   const [expandedHistoryIndices, setExpandedHistoryIndices] = useState<Set<number>>(new Set());
   const expandedHistoryRef = useRef<HTMLDivElement | null>(null);
   const [deletingHistoryEntries, setDeletingHistoryEntries] = useState<Set<string>>(new Set());
@@ -1306,7 +1307,7 @@ export function RunnerDetail() {
             )}
           </div>
         )}
-        {isLabQueueRunner(runner) && <PackageArchive key={"archive-"+config.id} files={localJobArtifacts} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>}
+        {<PackageArchive key={"archive-"+config.id} files={localJobArtifacts} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>}
       </div>
 
       {confirmDelete && (

@@ -183,6 +183,8 @@ struct RepositoryBuildPlan {
     wix_version: Option<String>,
     #[serde(default)]
     performance_input: bool,
+    #[serde(default)]
+    targets: Vec<String>,
 }
 fn valid_plan(p: &RepositoryBuildPlan) -> bool {
     let allowed = ["git","go","node","npm","python","pwsh","wix","dotnet","rust","cargo","msvc","unity"];
@@ -191,6 +193,8 @@ fn valid_plan(p: &RepositoryBuildPlan) -> bool {
         && !p.tools.is_empty() && p.tools.len() <= allowed.len()
         && p.tools.iter().all(|t| allowed.contains(&t.as_str()))
         && p.tools.iter().collect::<std::collections::HashSet<_>>().len() == p.tools.len()
+        && p.targets.len() <= 50 && p.targets.iter().all(|t|safe_repo_part(t))
+        && p.targets.iter().collect::<std::collections::HashSet<_>>().len() == p.targets.len()
         && match &p.wix_version {
             Some(v) => p.tools.iter().any(|t|t=="wix") && v.split('.').count()==3 && v.split('.').all(|x|!x.is_empty() && x.len()<=5 && x.bytes().all(|b|b.is_ascii_digit())),
             None => true,
@@ -218,7 +222,18 @@ async fn read_repository_plan(state:&AppState,owner:&str,repo:&str) -> Result<(r
     if !response.status().is_success(){return Err((StatusCode::BAD_GATEWAY,format!("Build manifest lookup: HTTP {}",response.status())));}
     let bytes=response.bytes().await.map_err(|e|(StatusCode::BAD_GATEWAY,e.to_string()))?;
     if bytes.len()>16384 {return Err(repo_bad("Build manifest too large"));}
-    let plan:RepositoryBuildPlan=serde_json::from_slice(&bytes).map_err(|e|repo_bad(&format!("Invalid .buildverra.json: {e}")))?;
+    let mut plan:RepositoryBuildPlan=serde_json::from_slice(&bytes).map_err(|e|repo_bad(&format!("Invalid .buildverra.json: {e}")))?;
+    // Optional version catalog on the same trusted default branch. Separate file
+    // preserves compatibility with older Buildverra versions.
+    let catalog=client.get(format!("{base}/contents/.buildverra-targets.json")).query(&[("ref",&branch)])
+        .bearer_auth(&token).header("User-Agent","Buildverra").header("Accept","application/vnd.github.raw+json")
+        .send().await.map_err(|e|(StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if catalog.status()!=reqwest::StatusCode::NOT_FOUND {
+        if !catalog.status().is_success(){return Err((StatusCode::BAD_GATEWAY,format!("Version catalog lookup: HTTP {}",catalog.status())));}
+        let bytes=catalog.bytes().await.map_err(|e|(StatusCode::BAD_GATEWAY,e.to_string()))?;
+        if bytes.len()>16384{return Err(repo_bad("Version catalog too large"));}
+        plan.targets=serde_json::from_slice(&bytes).map_err(|e|repo_bad(&format!("Invalid version catalog: {e}")))?;
+    }
     if !valid_plan(&plan){return Err(repo_bad("Unsupported build manifest: check workflow, unique runner label and tools"));}
     Ok((client,token,base,branch,Some(plan)))
 }
@@ -256,6 +271,12 @@ pub async fn repository_build_dispatch(State(state):State<AppState>,axum::extrac
     if !matches!(performance,"background"|"balanced"|"maximum"){return Err(repo_bad("Invalid performance setting"));}
     let mut payload=serde_json::json!({"ref":branch});
     if plan.performance_input {payload["inputs"]=serde_json::json!({"performance":performance});}
+    if !plan.targets.is_empty() {
+        let target=request["target"].as_str().ok_or(repo_bad("Select a build version"))?;
+        if !plan.targets.iter().any(|t|t==target){return Err(repo_bad("Unknown build version; refresh catalog"));}
+        if !payload["inputs"].is_object(){payload["inputs"]=serde_json::json!({});}
+        payload["inputs"]["target"]=serde_json::json!(target);
+    }
     let res=client.post(format!("{wf}/dispatches")).bearer_auth(&token).header("User-Agent","Buildverra").json(&payload).send().await.map_err(|e|(StatusCode::BAD_GATEWAY,e.to_string()))?;
     if !res.status().is_success(){return Err((StatusCode::BAD_GATEWAY,format!("GitHub dispatch: HTTP {}. Check workflow_dispatch and required inputs.",res.status())));}
     Ok(Json(serde_json::json!({"accepted":true})))
@@ -263,7 +284,7 @@ pub async fn repository_build_dispatch(State(state):State<AppState>,axum::extrac
 #[cfg(test)]
 #[test]
 fn repository_plan_rejects_unsafe_workflow_and_unknown_tool() {
-    let mut p=RepositoryBuildPlan{workflow:"local.yml".into(),runner_label:"my-review".into(),tools:vec!["git".into(),"go".into()],wix_version:None,performance_input:true};
+    let mut p=RepositoryBuildPlan{workflow:"local.yml".into(),runner_label:"my-review".into(),tools:vec!["git".into(),"go".into()],wix_version:None,performance_input:true,targets:vec![]};
     assert!(valid_plan(&p));
     p.workflow="../evil.yml".into(); assert!(!valid_plan(&p));
     p.workflow="local.yml".into();p.tools.push("arbitrary.package".into());assert!(!valid_plan(&p));

@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { api } from "../api/commands";
 import type { RunnerInfo } from "../api/types";
 
-export type RepositoryPlan = {workflow:string;runner_label:string;tools:string[];wix_version:string|null;performance_input:boolean};
+export type RepositoryPlan = {workflow:string;runner_label:string;tools:string[];wix_version:string|null;performance_input:boolean;targets?:string[]};
 type PlanResponse = {branch:string;plan:RepositoryPlan|null};
 export function RepositoryBuildCommander({runner,authenticated,onTools}:{runner:RunnerInfo;authenticated:boolean;onTools?:()=>void}){
   const {repo_owner:owner,repo_name:repo,id,labels}=runner.config;
@@ -12,12 +12,13 @@ export function RepositoryBuildCommander({runner,authenticated,onTools}:{runner:
   const [busy,setBusy]=useState(false);
   const [requested,setRequested]=useState(false);
   const [performance,setPerformance]=useState("balanced");
+  const [target,setTarget]=useState("");
   const [error,setError]=useState("");
   const requestLock=useRef(false);
   const refreshId=useRef(0);
   async function refresh(){
     const seq=++refreshId.current;setLoading(true);setError("");setData(null);
-    try{const response=await invoke<PlanResponse>("repository_build_plan",{owner,repo,request:null});if(seq===refreshId.current)setData(response);}
+    try{const response=await invoke<PlanResponse>("repository_build_plan",{owner,repo,request:null});if(seq===refreshId.current){setData(response);setTarget(old=>response.plan?.targets?.includes(old)?old:response.plan?.targets?.[0]??"");}}
     catch(e){if(seq===refreshId.current)setError(String(e));}
     finally{if(seq===refreshId.current)setLoading(false);}
   }
@@ -29,7 +30,7 @@ export function RepositoryBuildCommander({runner,authenticated,onTools}:{runner:
     if(!data||!plan||!matches||requestLock.current||requested||runner.state!=="online"||!authenticated)return;
     if(!window.confirm("Run the reviewed workflow "+plan.workflow+" from "+owner+"/"+repo+" ("+data.branch+") on a trusted private runner? Workflow code runs with runner permissions."))return;
     requestLock.current=true;setBusy(true);setError("");
-    try{const result=await invoke<{accepted:boolean}>("repository_build_plan",{owner,repo,request:{runner_id:id,plan,branch:data.branch,performance}});
+    try{const result=await invoke<{accepted:boolean}>("repository_build_plan",{owner,repo,request:{runner_id:id,plan,branch:data.branch,performance,target}});
       if(!result.accepted)throw new Error("Dispatch not confirmed");setRequested(true);}
     catch(e){setError(String(e)+" · Check GitHub before retrying if the result is uncertain.");}
     finally{requestLock.current=false;setBusy(false);}
@@ -47,7 +48,7 @@ export function RepositoryBuildCommander({runner,authenticated,onTools}:{runner:
       {plan&&matches&&runner.state!=="offline"&&<button className="btn btn-primary" disabled={busy||loading||requested||runner.state!=="online"||!authenticated} onClick={()=>void dispatch()}>{busy?"Requesting…":requested?"Requested":runner.state==="busy"?"Build active":"Start build"}</button>}
     </div>
     {!authenticated?<p className="text-muted">Sign in to GitHub first.</p>:loading?<p role="status">Reading repository build configuration…</p>:plan?<div style={{display:"grid",gap:6,marginTop:8}}>
-      <div style={{fontSize:12,overflowWrap:"anywhere"}}>{plan.workflow} · {data?.branch} · {plan.runner_label}</div>
+      <label>Build <select aria-label="Build version" value={target} disabled={busy||requested||runner.state==="busy"||!plan.targets?.length} onChange={e=>setTarget(e.target.value)}>{plan.targets?.length?plan.targets.map(v=><option key={v} value={v}>{v}</option>):<option value="">Repository default</option>}</select></label>
       {plan.performance_input&&<label>Performance <select aria-label="Performance" value={performance} disabled={busy||requested||runner.state==="busy"} onChange={e=>setPerformance(e.target.value)}><option value="background">Background</option><option value="balanced">Balanced</option><option value="maximum">Maximum</option></select></label>}
       <p className="text-muted" style={{fontSize:12}}>Required tools: {plan.tools.join(", ")}{plan.wix_version?" · WiX "+plan.wix_version:""}. Workflow verifies the actual runner environment.</p>
       {!matches&&<p role="alert">This runner does not have the declared unique label or is not a native app runner.</p>}
@@ -61,6 +62,7 @@ export function RepositoryBuildCommander({runner,authenticated,onTools}:{runner:
         {requested&&<button className="btn btn-secondary" onClick={()=>{if(window.confirm("Have you checked that no request is queued or running on GitHub?")){setRequested(false);void refresh();}}}>Reset request status</button>}
       </div>
       <p className="text-muted" style={{fontSize:12}}>Direct dispatch is for explicitly configured private repositories. GitHub controls final runner assignment. Never run untrusted workflows on this machine.</p>
+      {plan&&<p className="text-muted" style={{fontSize:12,overflowWrap:"anywhere"}}>{plan.workflow} · {data?.branch} · {plan.runner_label}</p>}
       {!plan&&<p className="text-muted" style={{fontSize:12}}>Recipe format: workflow filename, dedicated runner_label, tools list, optional wix_version, performance_input. Configure the workflow with workflow_dispatch and the same dedicated runs-on label.</p>}
     </details>
   </section>;

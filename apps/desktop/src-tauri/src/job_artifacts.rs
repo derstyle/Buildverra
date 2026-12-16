@@ -168,3 +168,180 @@ mod tests {
         let _ = std::fs::remove_dir_all(folder);
     }
 }
+
+
+// Shared repository package contract. A build receipt is descriptive, not a
+// substitute for checksum, Windows trust verification or release approval.
+#[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
+struct PackageReceipt {
+    owner: String,
+    repo: String,
+    job_name: String,
+    version: String,
+    filename: String,
+    release_status: String,
+}
+fn safe_component(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 100 && !s.starts_with('.') && !s.ends_with('.')
+        && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b,b'-'|b'_'|b'.'))
+}
+fn run_attempt(s: &str) -> Option<(u64,u64)> {
+    let (a,b)=s.strip_prefix("run-")?.split_once("-attempt-")?;
+    let (run,attempt)=(a.parse::<u64>().ok()?,b.parse::<u64>().ok()?);
+    (run>0 && attempt>0 && run.to_string()==a && attempt.to_string()==b).then_some((run,attempt))
+}
+fn child_dir(parent: &Path, name: &str) -> Option<PathBuf> {
+    let path=parent.join(name);
+    if !std::fs::symlink_metadata(&path).ok()?.file_type().is_dir() {return None;}
+    let path=path.canonicalize().ok()?;
+    (path.parent()==Some(parent)).then_some(path)
+}
+#[derive(Clone, Debug)]
+struct RepoPackage {
+    receipt: PackageReceipt,
+    run: u64,
+    attempt: u64,
+    folder: PathBuf,
+    bytes: u64,
+    held: bool,
+}
+impl RepoPackage {
+    fn json(&self)->serde_json::Value {
+        let path=self.folder.join(&self.receipt.filename);
+        let display=path.to_string_lossy();
+        serde_json::json!({"run_id":self.run.to_string(),"attempt":self.attempt.to_string(),
+            "name":format!("{} {}",self.receipt.repo,self.receipt.version),"bytes":self.bytes,
+            "path":display.strip_prefix(r"\\?\").unwrap_or(&display),
+            "owner":self.receipt.owner,"repo":self.receipt.repo,"job_name":self.receipt.job_name,
+            "version":self.receipt.version,"review_only":self.held})
+    }
+}
+fn read_package(folder: PathBuf, receipt: PackageReceipt, run:u64, attempt:u64, legacy:bool)->Option<RepoPackage> {
+    if !safe_component(&receipt.filename) || !receipt.filename.to_ascii_lowercase().ends_with(".msi")
+        || !safe_component(&receipt.job_name) || !safe_component(&receipt.version) {return None;}
+    let package=plain_file(&folder,&receipt.filename).ok()?;
+    plain_file(&folder,"SHA256SUMS.txt").ok()?;
+    let bytes=std::fs::metadata(package).ok()?.len();
+    // Fail closed on any hold marker, including one that cannot be read.
+    let marker=folder.join("RELEASE-HOLD.txt");
+    let held=legacy || receipt.release_status!="approved" ||
+        !matches!(std::fs::symlink_metadata(marker),Err(e) if e.kind()==std::io::ErrorKind::NotFound);
+    Some(RepoPackage{receipt,run,attempt,folder,bytes,held})
+}
+fn repo_packages_at(base:&Path,owner:&str,repo:&str)->Vec<RepoPackage> {
+    let mut out=Vec::new();
+    if let Some(root)=child_dir(base,"repositories").and_then(|p|child_dir(&p,owner)).and_then(|p|child_dir(&p,repo)) {
+        if let Ok(entries)=std::fs::read_dir(&root) {
+            for entry in entries.flatten() {
+                let name=entry.file_name().to_string_lossy().into_owned();
+                let Some((run,attempt))=run_attempt(&name) else {continue;};
+                let Some(run_dir)=child_dir(&root,&name) else {continue;};
+                let Ok(jobs)=std::fs::read_dir(&run_dir) else {continue;};
+                for job in jobs.flatten() {
+                    let name=job.file_name().to_string_lossy().into_owned();
+                    if !safe_component(&name) {continue;}
+                    let Some(folder)=child_dir(&run_dir,&name) else {continue;};
+                    let Ok(receipt_file)=plain_file(&folder,"package.json") else {continue;};
+                    if !matches!(std::fs::metadata(&receipt_file),Ok(m) if m.len()<=16384) {continue;}
+                    let Ok(bytes)=std::fs::read(receipt_file) else {continue;};
+                    let Ok(receipt)=serde_json::from_slice::<PackageReceipt>(&bytes) else {continue;};
+                    if !receipt.owner.eq_ignore_ascii_case(owner) || !receipt.repo.eq_ignore_ascii_case(repo) || receipt.job_name!=name {continue;}
+                    if let Some(p)=read_package(folder,receipt,run,attempt,false) {out.push(p);}
+                }
+            }
+        }
+    }
+    // Read-only migration adapter for the already completed Postverra review builds.
+    // These have an explicit security hold; never route them to the installer.
+    if owner.eq_ignore_ascii_case("derstyle") && repo.eq_ignore_ascii_case("Postverra") {
+        if let Some(root)=child_dir(base,"Postverra").and_then(|p|child_dir(&p,"local-build")) {
+            if let Ok(entries)=std::fs::read_dir(&root) {
+                for entry in entries.flatten() {
+                    let name=entry.file_name().to_string_lossy().into_owned();
+                    let Some((version,tail))=name.rsplit_once("-run-") else {continue;};
+                    let Some((run,attempt))=run_attempt(&format!("run-{tail}")) else {continue;};
+                    if !safe_component(version) {continue;}
+                    let Some(folder)=child_dir(&root,&name) else {continue;};
+                    let receipt=PackageReceipt{owner:owner.into(),repo:repo.into(),job_name:"local-build".into(),version:version.into(),filename:"Postverra.msi".into(),release_status:"review".into()};
+                    if let Some(p)=read_package(folder,receipt,run,attempt,true) {out.push(p);}
+                }
+            }
+        }
+    }
+    out.sort_by_key(|p|std::cmp::Reverse((p.run,p.attempt)));
+    out
+}
+fn repo_packages(owner:&str,repo:&str)->Result<Vec<RepoPackage>,String> {
+    if !safe_component(owner)||!safe_component(repo) {return Err("Invalid repository".into());}
+    let base=crate::commands::artifact_root()?;
+    if !base.exists(){return Ok(vec![]);}
+    let base=base.canonicalize().map_err(|e|e.to_string())?;
+    Ok(repo_packages_at(&base,owner,repo))
+}
+fn find_repo_package(owner:&str,repo:&str,run:u64,attempt:u64,job_name:&str,filename:&str)->Result<RepoPackage,String>{
+    let mut matches=repo_packages(owner,repo)?.into_iter().filter(|p|p.run==run&&p.attempt==attempt&&p.receipt.job_name==job_name&&p.receipt.filename==filename);
+    let p=matches.next().ok_or("Package not found in repository archive")?;
+    if matches.next().is_some(){return Err("Ambiguous package receipt".into());}
+    Ok(p)
+}
+#[tauri::command]
+pub async fn repository_artifacts(owner:String,repo:String)->Result<Vec<serde_json::Value>,String>{
+    tauri::async_runtime::spawn_blocking(move||Ok::<_,String>(repo_packages(&owner,&repo)?.iter().map(RepoPackage::json).collect())).await.map_err(|e|e.to_string())?
+}
+#[tauri::command]
+pub fn open_repository_artifact_folder(app:tauri::AppHandle,owner:String,repo:String,run:u64,attempt:u64,job_name:String,filename:String)->Result<(),String>{
+    let p=find_repo_package(&owner,&repo,run,attempt,&job_name,&filename)?;
+    app.opener().open_path(p.folder.to_string_lossy().into_owned(),None::<&str>).map_err(|e|e.to_string())
+}
+#[tauri::command]
+pub async fn install_repository_msi(state:tauri::State<'_,crate::AppState>,owner:String,repo:String,run:u64,attempt:u64,job_name:String,filename:String)->Result<(),String>{
+    #[cfg(not(windows))]
+    {let _=(state,owner,repo,run,attempt,job_name,filename);return Err("Windows installer only".into());}
+    #[cfg(windows)]
+    {
+        static INSTALL:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
+        let _guard=INSTALL.try_lock().map_err(|_|"Installation already active".to_string())?;
+        let client=state.client.lock().await.clone_connection();
+        if client.list_runners().await?.iter().any(|r|r.current_job.is_some() || !matches!(r.state.as_str(),"online"|"offline")) {
+            return Err("Finish active jobs and resolve runner state before installing.".into());
+        }
+        let (package,expected)=tauri::async_runtime::spawn_blocking(move||{
+            let p=find_repo_package(&owner,&repo,run,attempt,&job_name,&filename)?;
+            if p.held{return Err("Review only: package has no release approval or is under a security hold.".into());}
+            let package=plain_file(&p.folder,&filename)?;
+            let expected=verify(&p.folder,&package,&filename)?;
+            Ok::<_,String>((package,expected))
+        }).await.map_err(|e|e.to_string())??;
+        let root=std::env::var_os("SystemRoot").map(PathBuf::from).ok_or("Windows system directory unavailable")?;
+        let ps=root.join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
+        let msi=root.join("System32").join("msiexec.exe");
+        if !ps.is_file() || !msi.is_file(){return Err("Windows Installer or PowerShell unavailable".into());}
+        let package=package.to_string_lossy();
+        let package=package.strip_prefix(r"\\?\").unwrap_or(&package);
+        // Keep Windows installer UI and all OS security policies intact.
+        // No shutdown, forced process termination or self-update handoff for other projects.
+        let script=r#"
+$ErrorActionPreference='Stop'
+if ((Get-FileHash -LiteralPath $env:BV_PACKAGE -Algorithm SHA256).Hash -ne $env:BV_HASH) { throw 'Checksum mismatch' }
+if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $env:BV_PACKAGE) 'RELEASE-HOLD.txt')) { throw 'Release hold' }
+$sig=Get-AuthenticodeSignature -LiteralPath $env:BV_PACKAGE
+if ($sig.Status -ne 'Valid') { throw ('Trusted Windows signature required: ' + $sig.Status) }
+$r=Start-Process -FilePath $env:BV_MSIEXEC -ArgumentList @('/i',('"' + $env:BV_PACKAGE + '"'),'/norestart') -Wait -PassThru
+if ($r.ExitCode -ne 0) { throw ('Windows Installer exit code: ' + $r.ExitCode) }
+"#;
+        let mut cmd=tokio::process::Command::new(ps);
+        let result=cmd.args(["-NoLogo","-NoProfile","-NonInteractive","-Command",script]).env("BV_PACKAGE",package).env("BV_HASH",expected).env("BV_MSIEXEC",msi).creation_flags(0x08000000).output().await.map_err(|e|e.to_string())?;
+        if !result.status.success(){return Err(format!("Installation not completed: {}",String::from_utf8_lossy(&result.stderr)));}
+        Ok(())
+    }
+}
+#[cfg(test)]
+mod repository_package_tests {
+    use super::*;
+    #[test]
+    fn run_keys_and_paths_are_strict() {
+        assert_eq!(run_attempt("run-123-attempt-2"),Some((123,2)));
+        for s in ["run-0-attempt-1","run-01-attempt-1","run-1-attempt-0","run-1-attempt-2/.."]{assert_eq!(run_attempt(s),None);}
+        for s in ["../evil","a/b","a\\b","x.","C:"]{assert!(!safe_component(s));}
+    }
+}

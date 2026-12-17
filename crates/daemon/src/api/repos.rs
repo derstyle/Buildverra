@@ -245,6 +245,9 @@ async fn read_repository_plan(state:&AppState,owner:&str,repo:&str) -> Result<(r
     let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(12)).redirect(reqwest::redirect::Policy::none()).build().map_err(|e|(StatusCode::BAD_GATEWAY,e.to_string()))?;
     let base=format!("https://api.github.com/repos/{owner}/{repo}");
     let info=repo_json(&client,&token,&base).await?;
+    if info["private"].as_bool()==Some(false) {
+        return Err((StatusCode::FORBIDDEN,"Public repository: direct native dispatch is unavailable. Use a reviewed source build in a private coordinator or an isolated runner.".into()));
+    }
     if info["private"].as_bool()!=Some(true) || info["permissions"]["push"].as_bool()!=Some(true) {
         return Err((StatusCode::FORBIDDEN,"Direct native dispatch requires a trusted private repository with write access.".into()));
     }

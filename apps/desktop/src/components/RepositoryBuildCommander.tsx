@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { api } from "../api/commands";
+import { Link } from "react-router-dom";
 import type { RunnerInfo } from "../api/types";
 
 export type RepositoryPlan = {workflow:string;runner_label:string;tools:string[];wix_version:string|null;performance_input:boolean;targets?:string[]};
 type PlanResponse = {branch:string;plan:RepositoryPlan|null};
-export function RepositoryBuildCommander({runner,authenticated,onTools}:{runner:RunnerInfo;authenticated:boolean;onTools?:()=>void}){
+export function RepositoryBuildCommander({runner,authenticated,onTools,coordinatorId}:{runner:RunnerInfo;authenticated:boolean;onTools?:()=>void;coordinatorId?:string}){
   const {repo_owner:owner,repo_name:repo,id,labels}=runner.config;
   const [data,setData]=useState<PlanResponse|null>(null);
   const [loading,setLoading]=useState(false);
@@ -25,6 +26,7 @@ export function RepositoryBuildCommander({runner,authenticated,onTools}:{runner:
   useEffect(()=>{if(authenticated)void refresh();return()=>{refreshId.current++;};},[owner,repo,authenticated]);
   useEffect(()=>{if(runner.state==="busy")setRequested(false);},[runner.state]);
   const plan=data?.plan;
+  const publicSource=error.includes("Public repository:");
   const matches=!!plan&&labels.some(l=>l.toLowerCase()===plan.runner_label.toLowerCase())&&runner.config.mode==="app";
   async function dispatch(){
     if(!data||!plan||!matches||requestLock.current||requested||runner.state!=="online"||!authenticated)return;
@@ -54,7 +56,11 @@ export function RepositoryBuildCommander({runner,authenticated,onTools}:{runner:
       {!matches&&<p role="alert">This runner does not have the declared unique label or is not a native app runner.</p>}
       {requested&&<p role="status">GitHub accepted the request. Waiting for the job. Do not start it again.</p>}
     </div>:data?<p className="text-muted">No repository build recipe yet. Add .buildverra.json for direct dispatch, or use existing GitHub workflows.</p>:null}
-    {error&&<p role="alert" style={{color:"var(--accent-yellow)",overflowWrap:"anywhere"}}>{error}</p>}
+    {publicSource?<div style={{display:"grid",gap:8,marginTop:8}}>
+      <p className="text-muted">Public source · direct native dispatch unavailable. Use a reviewed, pinned source build in a private coordinator, or a separately isolated runner. A public runner label is not a security boundary.</p>
+      {coordinatorId?<Link className="btn btn-secondary" to={"/runners/"+encodeURIComponent(coordinatorId)}>Open private build coordinator →</Link>:<p className="text-muted">No unique private build coordinator is configured.</p>}
+      <p className="text-muted">Select the reviewed source target in the coordinator catalog. This does not start a build or change repository visibility.</p>
+    </div>:error&&<p role="alert" style={{color:"var(--accent-yellow)",overflowWrap:"anywhere"}}>{error}</p>}
     <details style={{marginTop:8}}><summary style={{cursor:"pointer"}}>Workflow details</summary>
       <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:8}}>
         <button className="btn btn-secondary" disabled={!authenticated||loading||busy||requested} onClick={()=>void refresh()}>Refresh recipe</button>

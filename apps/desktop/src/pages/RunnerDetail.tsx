@@ -17,6 +17,7 @@ import { JobArtifactActions, useLocalJobArtifacts, distinctRunnerLogs, canInstal
 import { PendingLabJobs, isLabQueueRunner } from "../components/PendingLabJobs";
 import { BuildCommander, PackageArchive } from "../components/BuildCommander";
 import { RunnerWorkspace, type RunnerWorkspaceTab } from "../components/RunnerWorkspace";
+import { RunnerQuickSwitcher } from "../components/RunnerQuickSwitcher";
 
 function formatUptime(secs: number): string {
   if (secs < 60) return `${secs}s`;
@@ -99,7 +100,18 @@ function StatusPill({ state, currentJob }: { state: string; currentJob?: string 
 
 export function RunnerDetail() {
   const { id } = useParams<{ id: string }>();
+  const { runners, error } = useOutletContext<RunnersContextType>();
+  return <div className="runner-detail-page">
+    <RunnerQuickSwitcher runners={runners} activeId={id} stale={!!error}/>
+    <RunnerDetailBody key={id} />
+  </div>;
+}
+
+function RunnerDetailBody() {
+  const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const { auth, handleUnauthorized } = useAuth();
   const isAuthenticated = auth.authenticated;
   const { runners, loading, error: runnerConnectionError, startRunner, stopRunner, restartRunner, deleteRunner } =
@@ -266,7 +278,7 @@ export function RunnerDetail() {
     setDeleting(true);
     try {
       await deleteRunner(config.id);
-      navigate("/dashboard");
+      if (mounted.current) navigate("/dashboard");
     } catch (e) {
       setDeleting(false);
       setActionError(String(e));
@@ -278,7 +290,7 @@ export function RunnerDetail() {
     && entry.line.toLowerCase().includes(logQuery.trim().toLowerCase()));
 
   return (
-    <div className="runner-detail-page">
+    <div className="runner-detail-page bv-runner-detail-body">
       {/* Top bar: breadcrumbs + status + uptime */}
       <header className="runner-detail-header">
         <div className="runner-detail-breadcrumbs">

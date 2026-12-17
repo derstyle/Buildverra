@@ -87,7 +87,7 @@ export function BuildCommander({ runner, runners, authenticated, onTools }: { ru
   const label = statusError ? "Build status unavailable" : runner.state === "busy" ? "Building: " + (runner.current_job || "current job") : pending ? "Requested — waiting for GitHub" : !displayed ? "Ready for first package" : displayed.status === "completed" ? (displayed.conclusion === "success" ? "Last Lab build completed" : "Last Lab build: " + displayed.conclusion) : displayed.status === "queued" ? "Queued — waiting for runner" : displayed.status === "in_progress" ? "Building…" : displayed.status;
   const queueSeconds = displayed?.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.run_started_at) - Date.parse(displayed.created_at))/1000)) : null;
   const runSeconds = displayed?.status === "completed" && displayed.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.updated_at) - Date.parse(displayed.run_started_at))/1000)) : null;
-  if (!eligible && !isLabQueueRunner(runner)) return <RepositoryBuildCommander runner={runner} authenticated={authenticated} onTools={onTools}/>;
+  if (!eligible && !isLabQueueRunner(runner)) return <RepositoryBuildCommander runner={runner} authenticated={authenticated} onTools={onTools} coordinatorId={lab.length===1?lab[0].config.id:undefined}/>;
   if (!eligible) return <section className="card" style={{padding:10}}><strong>Build Commander</strong><p>Multiple matching Lab runners: exact routing not configured.</p>{onTools&&<button className="btn btn-secondary" onClick={onTools}>Build tools</button>}</section>;
   return <section className="card" style={{padding:10,marginTop:8}}>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>

@@ -2215,3 +2215,19 @@ p {
 .bv-diagnostics dt { color:var(--text-secondary); }
 .bv-diagnostics dd { margin:0; overflow-wrap:anywhere; }
 @media(max-width:700px){.bv-workspace-tabs button{padding:10px 8px;font-size:12px}.bv-workspace-panel:not([hidden]){padding:8px;height:max(320px,calc(100vh - 250px))}}
+
+/* Compact runner-to-runner navigation, independent of job controls. */
+.bv-runner-detail-body { flex:1 1 auto; min-height:0; height:auto; }
+.bv-runner-switcher { display:flex; flex:0 0 auto; align-items:center; gap:8px; padding:10px 32px 4px; min-width:0; }
+.bv-runner-switcher-links { display:flex; flex:1; min-width:0; gap:6px; overflow-x:auto; padding:2px 2px 5px; }
+.bv-runner-switch-link { display:inline-flex; flex:0 0 auto; align-items:center; gap:7px; max-width:240px; padding:7px 10px; text-decoration:none; font-size:12px; color:var(--text-secondary); border:1px solid var(--border); border-radius:7px; background:var(--bg-secondary); }
+.bv-runner-switch-link[aria-current="page"] { color:var(--text-primary); border-color:var(--accent-blue); background:var(--bg-tertiary); }
+.bv-runner-switch-link:hover { color:var(--text-primary); border-color:var(--accent-blue); }
+.bv-runner-switch-link:focus-visible { outline:2px solid var(--accent-blue); outline-offset:1px; }
+.bv-runner-switch-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.bv-runner-switch-dot { width:7px; height:7px; flex:none; border-radius:50%; background:var(--text-secondary); }
+.bv-runner-switch-dot[data-state="online"] { background:var(--accent-green); }
+.bv-runner-switch-dot[data-state="busy"], .bv-runner-switch-dot[data-state="creating"], .bv-runner-switch-dot[data-state="registering"], .bv-runner-switch-dot[data-state="stopping"] { background:var(--accent-yellow); }
+.bv-runner-switch-dot[data-state="error"] { background:var(--accent-red); }
+.bv-runner-switcher select { flex:0 0 auto; max-width:170px; font-size:12px; }
+@media(max-width:900px){.bv-runner-switcher{padding:8px 12px 4px}.bv-runner-switch-link{max-width:180px}}

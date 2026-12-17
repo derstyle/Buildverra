@@ -5,110 +5,71 @@
 
 ### Your PC. Your build station. Your next release.
 
-Your hardware. Your builds. Your files.
+**Free & open source · Windows x64 developer preview · MIT**
 
-**Free & open source · Built for indie developers and small teams · Windows x64**
-
-[**Product website & Windows download status**](https://dampfrad-labs.dampfrad-labs.workers.dev/en/buildverra/#download) · [Deutsch](https://dampfrad-labs.dampfrad-labs.workers.dev/buildverra/) · [Windows releases](https://github.com/derstyle/Buildverra/releases) · [Developer source 0.0.20](https://github.com/derstyle/Buildverra/tree/a7684abff36de10f8ca5257ea42e3a65bec909e3)
+[Product website](https://dampfrad-labs.dampfrad-labs.workers.dev/en/buildverra/) · [Deutsch](https://dampfrad-labs.dampfrad-labs.workers.dev/buildverra/) · [Latest tested source: 0.0.27](https://github.com/derstyle/Buildverra/tree/891c4eb834908aefe2f560ae40bdce37bfef553c) · [Release status](https://github.com/derstyle/Buildverra/releases)
 
 </div>
 
-**Looking for the app, not the code?** [Visit the Buildverra product page](https://dampfrad-labs.dampfrad-labs.workers.dev/buildverra/). The public Windows MSI is pending; GitHub releases will host the verified installer when approved. A source ZIP is not an installer.
+Buildverra turns the computer you already own into a desktop command center for trusted GitHub Actions builds. Manage runners, start configured workflows, follow jobs, inspect resources and keep finished packages on your own hardware. Built for independent developers and small teams.
 
-> **15 December 2026 — Buildverra built its own successor.** Version 0.05 dispatched a native Windows build of version 0.06 on an ordinary eight-logical-processor development workstation. The resulting MSI was verified, archived locally and installed. This is a working developer preview, not a production-ready public release.
+![Actual runner dashboard: three online, one building the next Buildverra version](docs/bv-dashboard-027.webp)
 
-## 36:48 → 9:22. Same build, warm cache.
+*Actual 0.0.26 dashboard during the 0.0.27 self-build, 17 December 2026. Cropped; internal repository identifiers obscured. One active build, two idle runners. Thermal warnings are real, not simulated.*
 
-**74.5% less elapsed time · 3.93× speedup · 27m 26s saved**
+## Built with Buildverra
 
-Two successful local 0.07 builds on the same eight-logical-processor Windows workstation, same source revision, same Maximum profile and two Cargo jobs. Both passed 571 software tests and verified the MSI locally. No mandatory Actions artifact upload. [Read the measured build report](docs/benchmark-007.md).
+| Internal evidence | Result |
+| --- | --- |
+| 0.0.27 Windows self-build | Successful |
+| Rust tests | 476 passed |
+| Frontend tests | 140 passed |
+| Output | Local x64 MSI, SHA-256 verified |
+| Installer upload in this workflow | None |
+| Controlled 0.07 cold/warm cache experiment | 36:48 → 9:22 (74.5% less elapsed time) |
 
-Indie developers should be able to ship software without paying for compute they already own. Turn an existing PC into a build station, reuse compiler work, keep finished packages locally and spend your budget where it matters. Buildverra itself is MIT-licensed and free to use, including commercially. Hardware, electricity and any third-party services still have costs.
+[Read the 0.0.27 verification report](docs/evidence-027.md) · [Measured cache experiment](docs/benchmark-007.md)
 
-## Buildverra builds Buildverra — again and again.
+The cache result uses the same 0.07 revision, hardware and configuration; it is not a universal performance promise or a comparison against GitHub-hosted CI. The 0.0.27 build is a separate milestone. GitHub still coordinates jobs and hosts source, and hardware, electricity and third-party services can cost money.
 
-**Latest documented internal milestone: 0.0.19, successful native Windows self-build in 19m 44s.**
+## More than a runner list
 
-| Developer preview | Observed local build time | Status |
-| --- | ---: | --- |
-| 0.0.14 | 9m 28s | Successful self-build |
-| 0.0.16 | 17m 41s | Successful self-build and installed preview |
-| 0.0.17 | 10m 02s | Successful self-build; compact resource and thermal workspace observed |
-| 0.0.19 | 19m 44s | Successful self-build and installed internally; sensor integration still under test |
-| 0.0.20 | — | [Current candidate source](https://github.com/derstyle/Buildverra/tree/a7684abff36de10f8ca5257ea42e3a65bec909e3); Windows acceptance pending |
+| From source to package | What's in the preview |
+| --- | --- |
+| Manage | Register, start, stop and monitor native GitHub runners; dashboard with online, busy and offline status |
+| Navigate | Quick switch between runners in 0.0.27; separate live job, history, logs, packages and diagnostics tabs |
+| Build | Configured workflow targets, performance presets, tool detection and local cache |
+| Observe | Real elapsed time, job steps, CPU/RAM estimates and available hardware sensors with thermal warnings |
+| Deliver | Local package archive, verified checksums and installation actions subject to release/installation safeguards |
 
-Observed on 15 December 2026 in our internal Windows Lab. These are different source revisions, not a controlled performance comparison. Earlier 0.10 passed 578 tests in 9m 06s; our controlled 0.07 cold/warm-cache measurement remains separate.
+![Actual self-build in the live job workspace](docs/bv-live-027.webp)
 
-**A workspace, not a wall of logs.** Follow the active build, see its steps and real elapsed time, keep CPU/RAM and hardware monitoring in view, and find the local installer without hunting through tabs. Thermal monitoring UI is present; actual sensor availability depends on the hardware and provider. 0.19 adds a pinned LibreHardwareMonitor integration, a compact live step summary and guarded update handoff as unverified candidate changes. Reliable simultaneous builds on two runners are the next acceptance milestone, not a completed claim.
+*Actual 0.0.26 workspace building 0.0.27; live steps, build target and timer. No mockups.*
 
-[Explore 0.17 source](https://github.com/derstyle/Buildverra/tree/54022c3cf7a36aff9c1d41659bef579e364839f3) · [Follow development](https://github.com/derstyle/Buildverra) · [Project UX principles](https://github.com/derstyle/Buildverra/blob/0d6dc2f6d61edaa84b1617ec4c53319ec00d88aa/docs/focus-ux-standard.md)
+## Current source & installation
 
-## Give it a try
-
-**Developer instructions:** [Download the tested 0.07 source ZIP](https://github.com/derstyle/Buildverra/archive/b9925b22746a772536430e10e7c0c6f14c33f1d0.zip)** or check [Windows releases](https://github.com/derstyle/Buildverra/releases). A native MSI has been built and installed in our Lab; the downloadable public MSI has not yet been published. The ZIP is source code, not an installer. To build it yourself, use an existing compatible Windows Rust/MSVC, Node/npm, Python, Git and PowerShell 7 environment. The build script requires a Git checkout (the source ZIP is for inspection):
+The [0.0.27 developer source](https://github.com/derstyle/Buildverra/tree/891c4eb834908aefe2f560ae40bdce37bfef553c) is publicly available on the [development branch](https://github.com/derstyle/Buildverra/tree/dev/runner-switch-027). The default branch preserves the upstream foundation and public documentation. See [the pinned Windows build script](https://github.com/derstyle/Buildverra/blob/891c4eb834908aefe2f560ae40bdce37bfef553c/scripts/build-windows-foundation.ps1) and use a Git checkout, not a source ZIP, on a trusted Windows Rust/MSVC, Node/npm, Python, Git and PowerShell 7 environment.
 
 ```powershell
 git clone https://github.com/derstyle/Buildverra.git
 cd Buildverra
-git checkout --detach b9925b22746a772536430e10e7c0c6f14c33f1d0
+git checkout --detach 891c4eb834908aefe2f560ae40bdce37bfef553c
 pwsh -NoProfile -File .\scripts\build-windows-foundation.ps1
 ```
 
-[Version-specific build script](https://github.com/derstyle/Buildverra/blob/b9925b22746a772536430e10e7c0c6f14c33f1d0/scripts/build-windows-foundation.ps1). Use a trusted private repository and test station.
-
-## Real builds. Real numbers.
-
-| First successful native self-build | Observed result |
-| --- | ---: |
-| Job wall time | **22m 50s** |
-| Rust tests passed | **468** |
-| Frontend tests passed | **103** |
-| Actions artifact storage used for the installer | **0 MB** |
-| Output | **Windows x64 MSI + SHA-256 manifest** |
-
-One internal Lab run, 15 December 2026; source revision `bfd673cc1f208089739a4939829a89206e0c070d`. Figures are a documented observation from the private build log, not an independent benchmark or a speed/cost guarantee. The source branch and build script are public. GitHub still coordinates the job and hosts source code; dependencies can require internet access.
-
-![Actual Buildverra job history: successful self-build, 15 December 2026](docs/buildverra-self-build-evidence.webp)
-
-*Original application screenshot, cropped to the completed job history.*
-
-## What actually works
-
-- GitHub device authorization and repository discovery.
-- Register, start, stop and monitor a native self-hosted Windows runner.
-- Dispatch and track private Lab jobs; inspect job steps and history.
-- CPU monitor separating estimated native Buildverra/build load, other system load and free capacity.
-- Detect existing development tools before installing anything; official setup links for missing tools.
-- Build, test and package software locally. Keep a verified MSI and its checksum on the build station rather than uploading it to Actions artifact storage.
-
-## From a failed upload to our own installer
-
-Our first Python package completed all seven tests and checksum verification, but the cloud artifact upload failed because its storage quota was exhausted. Instead of making another upload mandatory, we added a local archive path. The next milestone: Buildverra 0.05 dispatched the build of 0.06, and 0.06 was installed from the resulting local MSI.
-
-**That is why this project exists:** fewer unnecessary steps between source and usable software.
-
-## Follow development
-
-| Stage | Status |
-| --- | --- |
-| 0.06 native self-build and install | Verified in the private Lab |
-| [0.07 Self-Optimizing](https://github.com/derstyle/Buildverra/tree/dev/self-optimizing-007) | Installed and successful cold/warm self-builds; fixed-size CPU view, local timestamps, local cache, disk checks and resource presets |
-| Integrated first-run tool setup | Planned |
-| Warm-cache benchmark | Verified: 36:48 → 9:22 |
-| [0.08 Job Results](https://github.com/derstyle/Buildverra/tree/dev/job-results-008) | Built and installed internally; package recognition incomplete |
-| [0.09 Quality](https://github.com/derstyle/Buildverra/tree/dev/quality-performance-009) | Built in 11:10, 575 tests passed; installed internally |
-| [0.10 Workflow](https://github.com/derstyle/Buildverra/tree/4b7e3ead16d5521739837cfb8c0d826b794f5cb4) | Built in 9:06, 578 tests passed; installation and live acceptance pending |
-| 0.0.17 Focus UX | Local self-build succeeded in 10:02; resource and thermal panels observed |
-| 0.0.18 / 0.0.19 | Internal previews; 0.0.19 self-build succeeded; update and sensor acceptance still open |
-| [0.0.20 Runner Cockpit](https://github.com/derstyle/Buildverra/tree/a7684abff36de10f8ca5257ea42e3a65bec909e3) | Developer candidate, cards and local thermal bridge; acceptance pending |
-| Two-runner stress test | Open: prior Postverra job failed; reliable parallel operation not yet established |
-| Signed public distribution | Not available yet |
-
-The default branch preserves the original HomeRun foundation and project documentation. Developer preview source changes live on the linked development branches, with the version-specific Windows build script applying the Buildverra patches. The locally verified MSI is not yet a public download. Do not confuse the original upstream installer with Buildverra.
+The current MSI was built and installed internally. **A signed public Windows MSI is not yet available.** Check [Releases](https://github.com/derstyle/Buildverra/releases) for distribution status. Source ZIPs are not installers.
 
 ## Development & trust
 
-Use a private repository and a trusted, preferably isolated build machine. Never attach a persistent self-hosted runner to untrusted public workflows. The initial local test used a dedicated private Lab repository but a non-isolated workstation; the MSI is unsigned. A SHA-256 checksum verifies integrity against its manifest, not publisher identity. No credentials or private Lab logs are published here.
+A public repository is not automatically a trusted execution boundary. For public-source builds, 0.0.27 directs users to a reviewed, pinned source build in a private coordinator or a separately isolated runner; direct native public dispatch is unavailable. Use private trusted workflows or isolation. Never attach a persistent workstation runner to untrusted public workflows.
+
+Current Windows preview limitations: public installer acceptance and signing remain pending; public-source dispatch UX still differs from private targets; sensor support depends on hardware; simultaneous build stability is not established by the dashboard screenshot. No private source, credentials or raw private build logs are published.
+
+## Why we build it
+
+Our first successful package could not be uploaded because the artifact quota was exhausted. Buildverra adds a local archive path instead of making another cloud upload mandatory. Version 0.05 built 0.06, and successive previews have been used to build their successors. We develop it using real workloads at dampfrad-LABS.
+
+[Report an issue](https://github.com/derstyle/Buildverra/issues) · [Follow the source](https://github.com/derstyle/Buildverra/tree/dev/runner-switch-027) · [Support development](https://github.com/sponsors/derstyle)
 
 ## License & credits
 
@@ -116,6 +77,6 @@ Use a private repository and a trusted, preferably isolated build machine. Never
 
 An independent fork of [HomeRun 0.9.1](https://github.com/aGallea/homerun), upstream revision [64915ab](https://github.com/aGallea/homerun/commit/64915abdd2dc437edb8debc2785322394ba6a32d). Original copyright (c) 2026 aGallea and MIT license retained. [Original documentation](docs/HOMERUN-README.md). Not affiliated with GitHub or HomeRun.
 
-Hardware monitoring credit: [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (MPL-2.0 and upstream third-party terms). The 0.19 Windows candidate includes the unmodified upstream 0.9.6 distribution; sensor validation and redistribution review remain open before public release.
+Hardware monitoring credit: [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (MPL-2.0 and upstream third-party terms). Hardware availability varies; redistribution review remains part of public release acceptance.
 
 Built at **[dampfrad-LABS](https://dampfrad-labs.dampfrad-labs.workers.dev/buildverra/)** · independent development, part of the Verra family.

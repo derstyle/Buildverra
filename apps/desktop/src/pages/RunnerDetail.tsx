@@ -16,6 +16,7 @@ import { useJobHistory } from "../hooks/useJobHistory";
 import { JobArtifactActions, useLocalJobArtifacts, distinctRunnerLogs, canInstallUpdate } from "../components/JobArtifactActions";
 import { PendingLabJobs, isLabQueueRunner } from "../components/PendingLabJobs";
 import { BuildCommander, PackageArchive } from "../components/BuildCommander";
+import { RunnerWorkspace, type RunnerWorkspaceTab } from "../components/RunnerWorkspace";
 
 function formatUptime(secs: number): string {
   if (secs < 60) return `${secs}s`;
@@ -30,86 +31,6 @@ function formatBytes(bytes: number): string {
     return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
   }
   return `${Math.round(bytes / (1024 * 1024))} MB`;
-}
-
-function makeResizeHandler(
-  setter: React.Dispatch<React.SetStateAction<number>>,
-  min: number,
-  max: number,
-) {
-  return (e: React.MouseEvent) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    let currentHeight: number | null = null;
-    // Read initial height on first move
-    const onMouseMove = (ev: MouseEvent) => {
-      if (currentHeight === null) {
-        // Get height from setter's current value via a trick
-        setter((h) => {
-          currentHeight = h;
-          return h;
-        });
-      }
-      if (currentHeight !== null) {
-        const delta = ev.clientY - startY;
-        const newH = Math.max(min, Math.min(max, currentHeight + delta));
-        setter(newH);
-      }
-    };
-    const onMouseUp = () => {
-      document.removeEventListener("mousemove", onMouseMove);
-      document.removeEventListener("mouseup", onMouseUp);
-    };
-    document.addEventListener("mousemove", onMouseMove);
-    document.addEventListener("mouseup", onMouseUp);
-  };
-}
-
-function ResizeHandle({ onMouseDown }: { onMouseDown: (e: React.MouseEvent) => void }) {
-  return (
-    <div
-      onMouseDown={onMouseDown}
-      style={{
-        position: "absolute",
-        bottom: 0,
-        left: 0,
-        right: 0,
-        height: 10,
-        cursor: "ns-resize",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        opacity: 0.4,
-        color: "var(--text-secondary)",
-        userSelect: "none",
-        transition: "opacity 0.15s",
-      }}
-      title="Drag to resize"
-      onMouseEnter={(e) => (e.currentTarget.style.opacity = "0.8")}
-      onMouseLeave={(e) => (e.currentTarget.style.opacity = "0.4")}
-    >
-      <svg width="24" height="6" viewBox="0 0 24 6">
-        <line
-          x1="8"
-          y1="1"
-          x2="16"
-          y2="1"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-        <line
-          x1="8"
-          y1="4.5"
-          x2="16"
-          y2="4.5"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-      </svg>
-    </div>
-  );
 }
 
 function cpuColor(percent: number): string {
@@ -255,12 +176,12 @@ export function RunnerDetail() {
     }
   }, [expandedHistoryIndices]);
 
-  const [logsHeight, setLogsHeight] = useState(140);
-  const [logsCollapsed, setLogsCollapsed] = useState(false);
-  const [showEnvironment, setShowEnvironment] = useState(false);
-  const [stepsHeight, setStepsHeight] = useState(300);
-  const [stepsCollapsed, setStepsCollapsed] = useState(false);
-  const [historyCollapsed, setHistoryCollapsed] = useState(false);
+  const [selection, setSelection] = useState<{runnerId: string | undefined; tab: RunnerWorkspaceTab} | null>(null);
+  const workspaceTab: RunnerWorkspaceTab = selection?.runnerId === id && selection
+    ? selection.tab : runner?.state === "busy" ? "job" : "history";
+  const setWorkspaceTab = (tab: RunnerWorkspaceTab) => setSelection({runnerId: id, tab});
+  const [logQuery, setLogQuery] = useState("");
+  const [errorsOnly, setErrorsOnly] = useState(false);
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -270,25 +191,30 @@ export function RunnerDetail() {
   const logContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    setLogs([]);
+    setLogQuery("");
+    setErrorsOnly(false);
+    setExpandedHistoryIndices(new Set());
     if (!id) return;
+    let alive = true;
     async function fetchLogs() {
       try {
         const entries = await api.getRunnerLogs(id!);
-        setLogs(distinctRunnerLogs(entries));
+        if (alive) setLogs(distinctRunnerLogs(entries));
       } catch {
         // ignore errors (runner may be offline)
       }
     }
     fetchLogs();
     const timer = setInterval(fetchLogs, 2000);
-    return () => clearInterval(timer);
+    return () => { alive = false; clearInterval(timer); };
   }, [id]);
 
   useEffect(() => {
     if (followLogs && logContainerRef.current) {
       logContainerRef.current.scrollTop = logContainerRef.current.scrollHeight;
     }
-  }, [logs, followLogs]);
+  }, [logs, followLogs, workspaceTab, logQuery, errorsOnly]);
 
   const runnerMetrics = metrics?.runners.find((m) => m.runner_id === id);
 
@@ -348,6 +274,8 @@ export function RunnerDetail() {
   }
 
   const cpuPercent = runnerMetrics?.cpu_percent ?? 0;
+  const visibleLogs = logs.filter(entry => (!errorsOnly || entry.stream === "stderr")
+    && entry.line.toLowerCase().includes(logQuery.trim().toLowerCase()));
 
   return (
     <div className="runner-detail-page">
@@ -679,7 +607,7 @@ export function RunnerDetail() {
 
           </div>
           <div className="bv-cockpit-cell bv-cockpit-commander">
-            <BuildCommander key={config.id} runner={runner} runners={runners} authenticated={isAuthenticated && !runnerConnectionError} onTools={()=>setShowEnvironment(v=>!v)}/>
+            <BuildCommander key={config.id} runner={runner} runners={runners} authenticated={isAuthenticated && !runnerConnectionError} onTools={()=>setWorkspaceTab("diagnostics")}/>
           </div>
         </div>
         <div className="bv-cockpit-artifact">
@@ -688,144 +616,52 @@ export function RunnerDetail() {
 
         {!runnerConnectionError && runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={"queue-"+config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
 
-        {showEnvironment && <section><button className="btn btn-secondary" onClick={()=>setShowEnvironment(false)}>Close tools</button><EnvironmentManager key={config.id} scope={config.id} owner={config.repo_owner} repo={config.repo_name}/></section>}
 
-        {/* Runner Process Logs — full width */}
-        <div
-          className="logs-panel"
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            position: "relative",
-            height: logsCollapsed ? "auto" : logsHeight,
-            flex: "none",
-          }}
-        >
-          <div
-            className="logs-header"
-            style={{ cursor: "pointer" }}
-            onClick={() => setLogsCollapsed((c) => !c)}
-          >
-            <div className="flex items-center gap-8">
-              <span
-                style={{
-                  fontSize: 16,
-                  lineHeight: 1,
-                  position: "relative" as const,
-                  top: -1,
-                  color: "var(--text-secondary)",
-                  flexShrink: 0,
-                }}
-              >
-                {logsCollapsed ? "\u25B8" : "\u25BE"}
-              </span>
-              <span className="runner-card-label" style={{ margin: 0, fontSize: 11 }}>
-                Runner Process Logs · local time
-              </span>
-            </div>
-            {!logsCollapsed && (
-              <label className="follow-toggle" onClick={(e) => e.stopPropagation()}>
-                <input
-                  type="checkbox"
-                  checked={followLogs}
-                  onChange={(e) => setFollowLogs(e.target.checked)}
-                />
-                <span className="follow-toggle-track">
-                  <span className="follow-toggle-thumb" />
-                </span>
-                <span style={{ fontSize: 11, color: "var(--text-secondary)" }}>Follow</span>
-              </label>
-            )}
-          </div>
-          {!logsCollapsed && (
-            <>
-              <div
-                ref={logContainerRef}
-                className="logs-content font-mono"
-                style={{ flex: 1, minHeight: 0, overflow: "auto" }}
-              >
-                {logs.length === 0 ? (
-                  <div className="logs-empty">
-                    {runner.state === "online" || runner.state === "busy"
-                      ? "Waiting for log output..."
-                      : "Runner is not active."}
-                  </div>
-                ) : (
-                  <table className="logs-table">
-                    <tbody>
-                      {logs.map((entry, i) => (
-                        <tr key={i}>
-                          <td
-                            style={{
-                              color:
-                                entry.stream === "stderr"
-                                  ? "var(--accent-red)"
-                                  : "var(--text-primary)",
-                            }}
-                          >
-                            {entry.line.replace(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}Z(?=:)/, stamp => {
-                              const date = new Date(stamp.replace(" ", "T"));
-                              return Number.isNaN(date.getTime()) ? stamp : date.toLocaleString(undefined, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
-                            })}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
+        <RunnerWorkspace active={workspaceTab} onChange={setWorkspaceTab}
+          historyCount={history.length} packageCount={localJobArtifacts.length} running={state === "busy"}
+          panels={{
+            job: state === "busy" && steps.length > 0 ? (
+              <JobProgress steps={steps} stepsDiscovered={stepsDiscovered} jobName={jobName}
+                expandedStep={expandedStep} stepLogs={stepLogs} onToggleStep={toggleStep} />
+            ) : <p className="bv-workspace-empty">{state === "busy" ? "Waiting for discovered job steps…" : "No active job. Start a build or choose a completed job in Job history."}</p>,
+            logs: (
+              <div className="bv-runner-log-view">
+                <div className="bv-workspace-tools">
+                  <input aria-label="Search runner logs" placeholder="Search logs…" value={logQuery} onChange={e=>setLogQuery(e.target.value)} />
+                  <label><input type="checkbox" checked={errorsOnly} onChange={e=>setErrorsOnly(e.target.checked)} /> Stderr only</label>
+                  <label className="follow-toggle"><input type="checkbox" checked={followLogs} onChange={e=>setFollowLogs(e.target.checked)} /><span className="follow-toggle-track"><span className="follow-toggle-thumb" /></span> Follow</label>
+                  <span className="text-muted">{visibleLogs.length} / {logs.length} lines · local time</span>
+                </div>
+                <div ref={logContainerRef} className="logs-content font-mono" style={{flex:1,minHeight:0,overflow:"auto"}}>
+                  {!visibleLogs.length ? <div className="logs-empty">{logs.length ? "No matching log lines." : isRunning ? "Waiting for log output…" : "Runner is not active."}</div> : (
+                    <table className="logs-table"><tbody>{visibleLogs.map((entry,i)=><tr key={i}><td style={{color:entry.stream==="stderr"?"var(--accent-red)":"var(--text-primary)"}}>
+                      {entry.line.replace(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}Z(?=:)/, stamp => {
+                        const date = new Date(stamp.replace(" ", "T"));
+                        return Number.isNaN(date.getTime()) ? stamp : date.toLocaleString(undefined, { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+                      })}
+                    </td></tr>)}</tbody></table>
+                  )}
+                </div>
               </div>
-              <ResizeHandle onMouseDown={makeResizeHandler(setLogsHeight, 150, 600)} />
-            </>
-          )}
-        </div>
-
-        {/* Job Progress — full width, only when busy */}
-        {state === "busy" && steps.length > 0 && (
-          <JobProgress
-            steps={steps}
-            stepsDiscovered={stepsDiscovered}
-            jobName={jobName}
-            expandedStep={expandedStep}
-            stepLogs={stepLogs}
-            onToggleStep={toggleStep}
-            height={stepsHeight}
-            resizeHandle={
-              <ResizeHandle onMouseDown={makeResizeHandler(setStepsHeight, 150, 600)} />
-            }
-            collapsed={stepsCollapsed}
-            onToggleCollapsed={() => setStepsCollapsed((c) => !c)}
-          />
-        )}
-
+            ),
+            history: (<>
         {/* Job History */}
-        {history.length > 0 && (
+        {history.length === 0 ? <p className="bv-workspace-empty">No completed jobs for this runner yet.</p> : (
           <div
             className="logs-panel"
             style={{
               display: "flex",
               flexDirection: "column",
               position: "relative",
-              minHeight: historyCollapsed ? undefined : 150,
-              maxHeight: historyCollapsed ? undefined : "calc(100vh - 300px)",
-              flex: historyCollapsed ? "none" : "1 1 auto",
+              minHeight: 0,
+              flex: "1 1 auto",
             }}
           >
             <div
               className="logs-header"
-              style={{ cursor: "pointer" }}
-              onClick={() => setHistoryCollapsed((c) => !c)}
+              style={{ cursor: "default" }}
             >
               <div className="flex items-center gap-8">
-                <span
-                  style={{
-                    fontSize: 16,
-                    lineHeight: 1,
-                    color: "var(--text-secondary)",
-                    flexShrink: 0,
-                  }}
-                >
-                  {historyCollapsed ? "\u25B8" : "\u25BE"}
-                </span>
                 <span className="runner-card-label" style={{ margin: 0, fontSize: 11 }}>
                   Job History
                 </span>
@@ -842,8 +678,7 @@ export function RunnerDetail() {
                   {history.length} {history.length === 1 ? "job" : "jobs"}
                 </span>
               </div>
-              {!historyCollapsed && (
-                <button
+              <button
                   disabled={clearingHistory || deleting}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -871,10 +706,8 @@ export function RunnerDetail() {
                 >
                   {clearingHistory ? "Clearing..." : "Clear all"}
                 </button>
-              )}
             </div>
-            {!historyCollapsed && (
-              <div
+            <div
                 style={{
                   display: "flex",
                   flexDirection: "column",
@@ -1305,10 +1138,29 @@ export function RunnerDetail() {
                   );
                 })}
               </div>
-            )}
           </div>
         )}
-        {<PackageArchive key={"archive-"+config.id} files={localJobArtifacts} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>}
+
+            </>),
+            packages: <PackageArchive key={"archive-"+config.id} files={localJobArtifacts} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>,
+            diagnostics: workspaceTab === "diagnostics" ? (
+              <div className="bv-diagnostics">
+                <dl>
+                  <dt>Runner</dt><dd>{config.name} · {config.id}</dd>
+                  <dt>Repository</dt><dd>{config.repo_owner}/{config.repo_name}</dd>
+                  <dt>Labels</dt><dd>{config.labels.join(", ") || "None"}</dd>
+                  <dt>Mode / Process ID</dt><dd>{config.mode} · {runner.pid ?? "Not running"}</dd>
+                  <dt>Workspace</dt><dd>{config.work_dir}</dd>
+                  <dt>Daemon</dt><dd>{runnerConnectionError ? "Connection unavailable" : "Connected"}</dd>
+                  <dt>GitHub session</dt><dd>{isAuthenticated ? auth.user?.login || "Connected" : "Reconnect required"}</dd>
+                  <dt>Runner state</dt><dd>{state}</dd>
+                  {runner.error_message && <><dt>Last runner error</dt><dd>{runner.error_message}</dd></>}
+                </dl>
+                <EnvironmentManager key={config.id} scope={config.id} owner={config.repo_owner} repo={config.repo_name}/>
+              </div>
+            ) : null,
+          }} />
+
       </div>
 
       {confirmDelete && (

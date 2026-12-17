@@ -126,15 +126,14 @@ export function PackageArchive({ files, allowInstall }: { files: LocalArtifact[]
   const pageSize = 5;
   const pages = Math.max(1,Math.ceil(filtered.length/pageSize));
   const currentPage = Math.min(page,pages-1);
-  return <details className="card" style={{padding:"10px 14px",flex:"none",marginTop:12}}>
-    <summary style={{cursor:"pointer",fontWeight:600}}>Local package archive ({files.length})</summary>
-    <div style={{display:"grid",gap:8,marginTop:10}}>
+  return <section className="bv-package-archive" style={{padding:"6px 2px",minWidth:0}}>
+    <div style={{display:"grid",gap:8}}>
       <div style={{display:"flex",gap:8,flexWrap:"wrap",alignItems:"center"}}>
         <input aria-label="Search local packages" placeholder="Search version or run ID" value={query} onChange={e=>{setQuery(e.target.value);setPage(0);}} />
-        <button className="btn btn-secondary" onClick={()=>invoke("open_local_archive").catch(e=>setError(String(e)))}>Open folder</button>
+        <button className="btn btn-secondary" onClick={()=>invoke("open_local_archive").catch(e=>setError(String(e)))}>Open archive root</button>
       </div>
       {error && <p role="alert">{error}</p>}
-      <div style={{maxHeight:340,overflowY:"auto",border:"1px solid var(--border)"}}>
+      <div style={{border:"1px solid var(--border)",borderRadius:8,overflow:"hidden"}}>
         <LocalArtifactActions files={filtered.slice(currentPage*pageSize,(currentPage+1)*pageSize)} allowInstall={allowInstall} />
         {!filtered.length && <p className="text-muted">No matching packages.</p>}
       </div>
@@ -144,5 +143,5 @@ export function PackageArchive({ files, allowInstall }: { files: LocalArtifact[]
         <button className="btn btn-secondary" disabled={currentPage+1>=pages} onClick={()=>setPage(currentPage+1)}>Next</button>
       </div>
     </div>
-  </details>;
+  </section>;
 }

@@ -94,7 +94,9 @@ export function LocalArtifactActions({ files: items, allowInstall }: { files: Lo
   return <div onClick={e=>e.stopPropagation()} style={{padding:"8px 12px 10px 38px",background:"var(--bg-secondary)",borderTop:"1px solid var(--border)"}}>
     {items.map(f => <div key={f.path} style={{display:"flex",alignItems:"center",gap:10,flexWrap:"wrap",padding:"4px 0"}}>
       <div style={{flex:"1 1 270px",minWidth:0}}>
-        <div style={{fontWeight:600,fontSize:12}}>{f.path.split(/[\\/]/).pop()} <span className="text-muted">· attempt {f.attempt} · {(f.bytes/1048576).toFixed(2)} MB{f.review_only ? " · review only" : !f.repo && f.path.endsWith(".msi") ? " · unsigned preview" : ""}</span></div>
+        <div style={{fontWeight:600,fontSize:13}}>{f.version ? (f.repo || "Package") + " " + f.version : f.path.split(/[\\/]/).pop()} <span className="text-muted">· {(f.bytes/1048576).toFixed(2)} MB</span></div>
+        <div className="text-muted" style={{fontSize:11}}>{f.version && f.path.split(/[\\/]/).pop() + " · "}Run {f.run_id} · attempt {f.attempt}{f.review_only ? " · private review only" : !f.repo && f.path.endsWith(".msi") ? " · unsigned preview" : ""}</div>
+        {f.review_only && <div style={{fontSize:12,color:"var(--accent-yellow)",marginTop:5}}>Release hold — not approved for production installation or distribution. Check package review and signature status before release.</div>}
         <div className="text-muted" title={f.path} style={{fontSize:11,overflowWrap:"anywhere",userSelect:"text"}}>{f.path}</div>
       </div>
       <button className="btn btn-secondary" disabled={busy} onClick={()=>void navigator.clipboard.writeText(f.path).then(()=>setNotice("Installer path copied.")).catch(e=>setError(String(e)))}>Copy path</button>

@@ -2193,3 +2193,25 @@ p {
 .bv-cockpit-artifact:empty { display:none; }
 .bv-resource-grid > div { min-width:0; }
 @media (max-width:1100px) { .bv-cockpit-grid, .bv-resource-grid { grid-template-columns:minmax(0,1fr); } }
+
+/* One workspace shared by every runner; no competing collapsible panes. */
+.bv-runner-workspace { flex:1 0 auto; min-width:0; border:1px solid var(--border); border-radius:12px; background:var(--bg-secondary); overflow:hidden; }
+.bv-workspace-tabs { display:flex; flex-wrap:wrap; gap:4px; padding:8px 10px 0; border-bottom:1px solid var(--border); }
+.bv-workspace-tabs button { display:flex; align-items:center; gap:7px; padding:13px 15px; color:var(--text-secondary); font:inherit; font-weight:600; background:none; border:0; border-bottom:2px solid transparent; cursor:pointer; }
+.bv-workspace-tabs button[aria-selected="true"] { color:var(--accent-blue); border-color:var(--accent-blue); background:var(--bg-tertiary); border-radius:8px 8px 0 0; }
+.bv-workspace-tabs button:hover { color:var(--text-primary); }
+.bv-workspace-tabs button:focus-visible { outline:2px solid var(--accent-blue); outline-offset:-3px; }
+.bv-tab-count { font-size:11px; background:var(--bg-tertiary); border:1px solid var(--border); padding:1px 6px; border-radius:10px; }
+.bv-workspace-panel:not([hidden]) { display:flex; flex-direction:column; padding:12px; height:max(350px,calc(100vh - 410px)); min-width:0; overflow:auto; }
+.bv-workspace-panel[hidden] { display:none; }
+.bv-workspace-panel > .logs-panel { box-shadow:none; border-radius:8px; }
+.bv-runner-log-view { display:flex; flex:1 1 auto; flex-direction:column; min-height:0; }
+.bv-workspace-tools { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:0 0 10px; }
+.bv-workspace-tools input { max-width:100%; }
+.bv-workspace-tools label { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-secondary); }
+.bv-workspace-empty { color:var(--text-secondary); padding:20px; }
+.bv-diagnostics { display:grid; gap:16px; }
+.bv-diagnostics dl { display:grid; grid-template-columns:minmax(110px,auto) minmax(0,1fr); gap:8px 18px; margin:4px 8px; }
+.bv-diagnostics dt { color:var(--text-secondary); }
+.bv-diagnostics dd { margin:0; overflow-wrap:anywhere; }
+@media(max-width:700px){.bv-workspace-tabs button{padding:10px 8px;font-size:12px}.bv-workspace-panel:not([hidden]){padding:8px;height:max(320px,calc(100vh - 250px))}}

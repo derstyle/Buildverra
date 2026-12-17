@@ -75,7 +75,15 @@ export function BuildCommander({ runner, runners, authenticated, onTools }: { ru
     } catch (e) { setError(String(e)); void refresh(); }
     finally { action.current = false; setBusy(false); }
   }
-  const targetName = (t: string) => t === "artifact-inspector" ? "Artifact Inspector" : /^buildverra-\d+$/.test(t) ? "Buildverra 0.0." + Number(t.slice("buildverra-".length)) : "No build target available";
+  const targetName = (t: string) => {
+    if (t === "artifact-inspector") return "Artifact Inspector";
+    if (/^buildverra-\d+$/.test(t)) return "Buildverra 0.0." + Number(t.slice("buildverra-".length));
+    if (/^renderfarm-\d{4,5}$/.test(t)) {
+      const version = t.slice("renderfarm-".length);
+      return "RenderFarm Studio " + version[0] + "." + version[1] + "." + Number(version.slice(2));
+    }
+    return t;
+  };
   const label = statusError ? "Build status unavailable" : runner.state === "busy" ? "Building: " + (runner.current_job || "current job") : pending ? "Requested — waiting for GitHub" : !displayed ? "Ready for first package" : displayed.status === "completed" ? (displayed.conclusion === "success" ? "Last Lab build completed" : "Last Lab build: " + displayed.conclusion) : displayed.status === "queued" ? "Queued — waiting for runner" : displayed.status === "in_progress" ? "Building…" : displayed.status;
   const queueSeconds = displayed?.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.run_started_at) - Date.parse(displayed.created_at))/1000)) : null;
   const runSeconds = displayed?.status === "completed" && displayed.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.updated_at) - Date.parse(displayed.run_started_at))/1000)) : null;

@@ -75,31 +75,65 @@ async fn lab_runs(client: &reqwest::Client, token: &str) -> Result<Vec<serde_jso
     })).collect())
 }
 
-// The private Lab controls the available targets; never dispatch arbitrary workflows.
+// Only versioned identifiers for explicitly approved private Lab workflows.
+// The catalog is still an allowlist: no arbitrary repository/workflow dispatch.
 fn valid_lab_target(s: &str) -> bool {
     if s == "artifact-inspector" { return true; }
-    let Some(n) = s.strip_prefix("buildverra-") else { return false; };
-    (3..=5).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_digit())
+    let (n, valid_len) = if let Some(n) = s.strip_prefix("buildverra-") {
+        (n, (3..=5).contains(&n.len()))
+    } else if let Some(n) = s.strip_prefix("renderfarm-") {
+        (n, (4..=5).contains(&n.len()))
+    } else { return false; };
+    valid_len && n.bytes().all(|b| b.is_ascii_digit())
         && n.parse::<u16>().is_ok_and(|v| v > 0)
 }
+fn supported_lab_targets(targets: Vec<String>) -> Result<Vec<String>, (StatusCode,String)> {
+    if targets.len() > 200 {
+        return Err((StatusCode::BAD_GATEWAY,"Lab target catalog too large".into()));
+    }
+    let mut supported = Vec::new();
+    for target in targets {
+        if valid_lab_target(&target) && !supported.contains(&target) {
+            supported.push(target);
+        }
+    }
+    if supported.is_empty() {
+        return Err((StatusCode::BAD_GATEWAY,"No supported Lab targets in catalog".into()));
+    }
+    Ok(supported)
+}
 async fn lab_targets(client: &reqwest::Client, token: &str) -> Result<Vec<String>, (StatusCode,String)> {
-    let resp = client.get(format!("{LAB_API}/contents/build-targets.json"))
+    // v1 is kept for installations up to 0.0.24. Never make them parse
+    // target namespaces they don't support.
+    let mut resp = client.get(format!("{LAB_API}/contents/build-targets-v2.json"))
         .query(&[("ref","main")]).bearer_auth(token)
         .header("User-Agent","Buildverra").header("Accept","application/vnd.github.raw+json")
         .send().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
+    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+        resp = client.get(format!("{LAB_API}/contents/build-targets.json"))
+            .query(&[("ref","main")]).bearer_auth(token)
+            .header("User-Agent","Buildverra").header("Accept","application/vnd.github.raw+json")
+            .send().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
+    }
     if !resp.status().is_success() { return Err((StatusCode::BAD_GATEWAY,format!("Lab target catalog: HTTP {}",resp.status()))); }
     let targets: Vec<String> = resp.json().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
-    if targets.is_empty() || targets.len() > 200 || targets.iter().any(|t| !valid_lab_target(t)) {
-        return Err((StatusCode::BAD_GATEWAY,"Invalid Lab target catalog".into()));
-    }
-    Ok(targets)
+    supported_lab_targets(targets)
 }
 
 #[cfg(test)]
 #[test]
 fn dynamic_targets_are_restricted_to_the_lab_naming_scheme() {
-    for s in ["artifact-inspector","buildverra-009","buildverra-010","buildverra-100"] { assert!(valid_lab_target(s)); }
-    for s in ["buildverra-000","other-repo","buildverra-../foo","buildverra-10;cmd","buildverra-99999"] { assert!(!valid_lab_target(s)); }
+    for s in ["artifact-inspector","buildverra-009","buildverra-010","buildverra-100","renderfarm-0923"] { assert!(valid_lab_target(s)); }
+    for s in ["buildverra-000","other-repo","buildverra-../foo","buildverra-10;cmd","buildverra-99999","renderfarm-0000","renderfarm-../x","renderfarm-99;cmd","postverra-1234"] { assert!(!valid_lab_target(s)); }
+}
+#[cfg(test)]
+#[test]
+fn unsupported_catalog_entries_cannot_hide_or_duplicate_valid_builds() {
+    let targets = ["unknown-1234","buildverra-025","renderfarm-0923","buildverra-025","renderfarm-../x"]
+        .into_iter().map(str::to_owned).collect();
+    assert_eq!(supported_lab_targets(targets).unwrap(), vec!["buildverra-025".to_owned(),"renderfarm-0923".to_owned()]);
+    assert!(supported_lab_targets(vec!["unknown".into()]).is_err());
+    assert!(supported_lab_targets(vec!["buildverra-025".into();201]).is_err());
 }
 
 pub async fn lab_build_status(State(state): State<AppState>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {

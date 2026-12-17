@@ -1,4 +1,4 @@
-# Build Buildverra Developer Preview 0.0.24 from the HomeRun 0.9.1 foundation.
+# Build Buildverra Developer Preview 0.0.25 from the HomeRun 0.9.1 foundation.
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
@@ -67,14 +67,14 @@ for name in tracked:
 cfg_path = root / "apps/desktop/src-tauri/tauri.conf.json"
 cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
 cfg["productName"] = "Buildverra"
-cfg["version"] = "0.0.24"
+cfg["version"] = "0.0.25"
 cfg["identifier"] = "com.dampfradlabs.buildverra"
 cfg["bundle"]["copyright"] = "Copyright 2026 aGallea (HomeRun); Buildverra modifications by dampfrad-LABS"
 cfg["bundle"]["publisher"] = "dampfrad-LABS"
 cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
 # Product-facing About version is the preview version; inherited engine stays 0.9.1.
 p = root / "apps/desktop/src-tauri/src/lib.rs"
-s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.24 (Developer Preview)".into()),')
+s = p.read_text(encoding="utf-8").replace('version: Some(env!("CARGO_PKG_VERSION").into()),', 'version: Some("0.0.25 (Developer Preview)".into()),')
 s = s.replace('"com.buildverra.app"', '"com.dampfradlabs.buildverra"')
 s = s.replace('© 2026 HomeRun contributors', '© 2026 aGallea (HomeRun); Buildverra by dampfrad-LABS')
 s = s.replace('Manage GitHub Actions self-hosted runners', 'Based on HomeRun 0.9.1 by aGallea. Hardware telemetry: LibreHardwareMonitor 0.9.6 (MPL-2.0 and third-party terms). Thank you to both upstream projects.')
@@ -369,8 +369,8 @@ if ($LASTEXITCODE -ne 0) { throw 'Buildverra branding preparation failed.' }
         Invoke-Checked npm.cmd @('run','tauri','--','build','--bundles','msi')
     } finally { Pop-Location }
     $msiRoot = Join-Path $desktopTarget 'release/bundle/msi'
-    $msis = @(Get-ChildItem -LiteralPath $msiRoot -Filter 'Buildverra_0.0.24_x64_en-US.msi' -File)
-    if ($msis.Count -ne 1 -or $msis[0].Name -notlike 'Buildverra_0.0.24*') { throw 'Expected exactly one branded Buildverra 0.0.24 MSI.' }
+    $msis = @(Get-ChildItem -LiteralPath $msiRoot -Filter 'Buildverra_0.0.25_x64_en-US.msi' -File)
+    if ($msis.Count -ne 1 -or $msis[0].Name -notlike 'Buildverra_0.0.25*') { throw 'Expected exactly one branded Buildverra 0.0.25 MSI.' }
     $out = Join-Path $root 'buildverra-foundation-output'
     New-Item -ItemType Directory -Force -Path $out | Out-Null
     Copy-Item $msis[0].FullName $out -Force

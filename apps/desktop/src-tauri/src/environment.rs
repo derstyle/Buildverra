@@ -48,6 +48,160 @@ fn check(id: &str, name: &str, dirs: &[PathBuf], names: &[&str], note: &str) -> 
     ToolCheck { id: id.into(), name: name.into(), paths: find_files(dirs, names), note: note.into(), on_path: false }
 }
 
+
+fn push_tool_path(found: &mut Vec<String>, path: &Path) {
+    if path.is_file() {
+        let path = path.to_string_lossy().into_owned();
+        if !found.iter().any(|existing| existing.eq_ignore_ascii_case(&path)) {
+            found.push(path);
+        }
+    }
+}
+
+// Probe only conventional Editor locations and one level of version folders.
+// Unity Hub itself is not a Unity Editor.
+fn probe_unity_root(found: &mut Vec<String>, root: &Path) {
+    if !root.is_absolute() || !root.is_dir() { return; }
+    push_tool_path(found, &root.join("Unity.exe"));
+    push_tool_path(found, &root.join("Editor").join("Unity.exe"));
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.flatten().take(128) {
+            let path = entry.path();
+            push_tool_path(found, &path.join("Editor").join("Unity.exe"));
+        }
+    }
+}
+
+fn probe_unity_program_files(found: &mut Vec<String>, root: &Path) {
+    probe_unity_root(found, &root.join("Unity"));
+    probe_unity_root(found, &root.join("Unity").join("Hub").join("Editor"));
+    if let Ok(entries) = std::fs::read_dir(root) {
+        for entry in entries.flatten().filter(|e| {
+            e.file_name().to_string_lossy().to_ascii_lowercase().starts_with("unity ")
+        }).take(80) {
+            probe_unity_root(found, &entry.path());
+        }
+    }
+}
+
+// Hub's local metadata varies by version. Accept existing editor paths only;
+// stale paths, Hub binaries, malformed JSON and other strings are ignored.
+fn probe_unity_hub_metadata(found: &mut Vec<String>, file: &Path, install_root: bool) {
+    use std::io::Read;
+    let Ok(file) = std::fs::File::open(file) else { return; };
+    let mut bytes = Vec::new();
+    if file.take(1_048_577).read_to_end(&mut bytes).is_err() || bytes.len() > 1_048_576 { return; }
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else { return; };
+    let mut pending = vec![&value];
+    for _ in 0..2048 {
+        let Some(value) = pending.pop() else { break; };
+        match value {
+            serde_json::Value::String(raw) => {
+                let path = Path::new(raw);
+                if !path.is_absolute() { continue; }
+                if path.file_name().is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("Unity.exe")) {
+                    push_tool_path(found, path);
+                } else if install_root {
+                    probe_unity_root(found, path);
+                }
+            }
+            serde_json::Value::Array(items) => pending.extend(items.iter().take(128)),
+            serde_json::Value::Object(items) => pending.extend(items.values().take(128)),
+            _ => {}
+        }
+    }
+}
+
+fn find_unity_editors(dirs: &[PathBuf], extra_dirs: &[String]) -> Vec<String> {
+    let mut found = find_files(dirs, &["Unity.exe"]);
+    for name in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+        if let Some(root) = std::env::var_os(name).map(PathBuf::from) {
+            probe_unity_program_files(&mut found, &root);
+        }
+    }
+    for raw in extra_dirs.iter().take(16) {
+        let root = Path::new(raw.trim());
+        probe_unity_root(&mut found, root);
+        probe_unity_root(&mut found, &root.join("Hub").join("Editor"));
+    }
+    if let Some(root) = std::env::var_os("APPDATA").map(PathBuf::from) {
+        let hub = root.join("UnityHub");
+        probe_unity_hub_metadata(&mut found, &hub.join("editors.json"), false);
+        probe_unity_hub_metadata(&mut found, &hub.join("secondaryInstallPath.json"), true);
+    }
+    found
+}
+
+fn winget_version(text: &str) -> Option<String> {
+    text.lines().map(str::trim).find_map(|line| {
+        let clean = line.strip_prefix('v').unwrap_or(line);
+        let numeric = clean.split(['-', '+']).next()?;
+        let parts: Vec<_> = numeric.split('.').collect();
+        if parts.len() != 3 || !parts.iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())) {
+            return None;
+        }
+        Some(line.to_owned())
+    })
+}
+
+#[cfg(windows)]
+fn probe_winget(path: &Path) -> Option<String> {
+    use std::io::Read;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+    // App execution aliases can have unusual metadata; invoking --version is
+    // the availability check, not the file type or size of the alias.
+    let mut child = Command::new(path)
+        .arg("--version")
+        .creation_flags(0x08000000)
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
+        .spawn().ok()?;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                if !status.success() { return None; }
+                let mut output = String::new();
+                child.stdout.take()?.take(4096).read_to_string(&mut output).ok()?;
+                return winget_version(&output);
+            }
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(40)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+fn find_winget(path_dirs: &[PathBuf]) -> Option<(String, String)> {
+    let mut candidates = Vec::new();
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        candidates.push(local.join("Microsoft").join("WindowsApps").join("winget.exe"));
+    }
+    for dir in path_dirs {
+        let path = dir.join("winget.exe");
+        // Do not execute arbitrary executables from user-added project folders.
+        if path.is_file() && !candidates.iter().any(|p| p.to_string_lossy().eq_ignore_ascii_case(&path.to_string_lossy())) {
+            candidates.push(path);
+        }
+    }
+    for path in candidates.into_iter().take(8) {
+        if path.is_absolute() {
+            if let Some(version) = probe_winget(&path) {
+                return Some((path.to_string_lossy().into_owned(), version));
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(windows))]
+fn find_winget(_: &[PathBuf]) -> Option<(String, String)> { None }
+
 #[tauri::command]
 pub async fn inspect_build_environment(extra_dirs: Vec<String>) -> Result<Vec<ToolCheck>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -94,6 +248,8 @@ pub async fn inspect_build_environment(extra_dirs: Vec<String>) -> Result<Vec<To
                 if candidate.is_file() { vswhere = Some(candidate); }
             }
         }
+        let unity_paths = find_unity_editors(&dirs, &extra_dirs);
+        let winget = find_winget(&path_dirs);
         let mut result = vec![
             check("go","Go",&dirs,&["go.exe"],"Go compiler; check the project-required version before building"),
             check("wix","WiX",&dirs,&["wix.exe"],"MSI toolset; check the exact version required by the workflow"),
@@ -105,8 +261,8 @@ pub async fn inspect_build_environment(extra_dirs: Vec<String>) -> Result<Vec<To
             check("node","Node.js",&dirs,&["node.exe"],"Buildverra currently uses Node 22; check version before building"),
             check("npm","npm",&dirs,&["npm.cmd"],"Node package manager"),
             check("pwsh","PowerShell 7",&dirs,&["pwsh.exe"],"Native Windows build script"),
-            check("unity","Unity Editor",&dirs,&["Unity.exe"],"Add the existing Editor directory for the exact project version"),
-            check("winget","Windows Package Manager",&dirs,&["winget.exe"],"Optional installer; no automatic changes"),
+            ToolCheck { id: "unity".into(), name: "Unity Editor".into(), paths: unity_paths, on_path: false, note: "Installed Editors from standard locations, Unity Hub metadata and additional directories; select the project-required version".into() },
+            ToolCheck { id: "winget".into(), name: "Windows Package Manager".into(), paths: winget.as_ref().map(|(path, _)| vec![path.clone()]).unwrap_or_default(), on_path: false, note: winget.map(|(_, version)| format!("WinGet {version} verified for the current Windows user; runner access may differ")).unwrap_or_else(|| "WinGet is not callable; check App Installer and the Windows app execution alias before reinstalling".into()) },
         ];
         // MSIX PowerShell may expose an execution alias rather than a Program Files installation.
         // Unlike Python's Store placeholder, this is shown as a candidate, not a verified tool.
@@ -205,9 +361,7 @@ pub async fn setup_missing_build_tools(state: tauri::State<'_, crate::AppState>,
             if !valid_tool_version(version) { return Err("Specify the exact WiX version required by the project".into()); }
             if dotnet.is_none() { return Err("WiX requires an existing .NET SDK; install the required SDK first".into()); }
         }
-        let winget = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
-            .map(|p| p.join("Microsoft").join("WindowsApps").join("winget.exe"))
-            .filter(|p| p.is_file());
+        let winget = inventory.iter().find(|t| t.id == "winget").and_then(|t| t.paths.first()).cloned();
         if missing.iter().any(|id|id!="wix") && winget.is_none() { return Err("Windows Package Manager not found. Use Official setup instead.".into()); }
         tauri::async_runtime::spawn_blocking(move || {
             let mut installed = Vec::new();
@@ -255,6 +409,33 @@ pub async fn setup_missing_build_tools(state: tauri::State<'_, crate::AppState>,
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn recognizes_winget_version_without_accepting_error_messages() {
+        assert_eq!(winget_version("v1.30.320\r\n"), Some("v1.30.320".into()));
+        assert_eq!(winget_version("v1.10.100-preview"), Some("v1.10.100-preview".into()));
+        assert_eq!(winget_version("App Installer unavailable"), None);
+    }
+    #[test]
+    fn finds_hub_editors_and_standalone_without_path_or_hub_false_positive() {
+        let root = std::env::temp_dir().join(format!("buildverra-unity-test-{}-{}", std::process::id(), std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+        let hub = root.join("Unity").join("Hub").join("Editor").join("6000.0.1f1").join("Editor").join("Unity.exe");
+        let standalone = root.join("Unity 2021.3.9f1").join("Editor").join("Unity.exe");
+        let custom = root.join("custom").join("Editor").join("Unity.exe");
+        let hub_only = root.join("Unity Hub").join("Unity Hub.exe");
+        for exe in [&hub, &standalone, &custom, &hub_only] {
+            std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            std::fs::write(exe, []).unwrap();
+        }
+        let mut paths = Vec::new();
+        probe_unity_program_files(&mut paths, &root);
+        assert_eq!(paths.len(), 2);
+        let metadata = root.join("editors.json");
+        std::fs::write(&metadata, serde_json::json!([{"location": custom}, {"location": hub}, {"location": root.join("missing").join("Unity.exe")}, {"location": hub_only}]).to_string()).unwrap();
+        probe_unity_hub_metadata(&mut paths, &metadata, false);
+        assert_eq!(paths.len(), 3);
+        assert!(paths.iter().any(|p| Path::new(p) == custom.as_path()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn recognizes_only_already_installed_hresult() {
         assert!(winget_already_installed(Some(0x8A150061u32 as i32)));

@@ -355,7 +355,7 @@ pub async fn repository_build_dispatch(State(state):State<AppState>,axum::extrac
     let id=request["runner_id"].as_str().ok_or(repo_bad("Runner ID missing"))?;
     let local=state.runner_manager.list().await;
     let matching:Vec<_>=local.iter().filter(|r|r.config.repo_owner.eq_ignore_ascii_case(&owner) && r.config.repo_name.eq_ignore_ascii_case(&repo) && r.config.labels.iter().any(|l|l.eq_ignore_ascii_case(&plan.runner_label))).collect();
-    if matching.len()!=1 || matching[0].config.id!=id || matching[0].config.mode!=crate::runner::types::RunnerMode::App || matching[0].state!=crate::runner::state::RunnerState::Online || matching[0].current_job.is_some() {
+    if matching.len()!=1 || matching[0].config.project.is_some() || matching[0].config.id!=id || matching[0].config.mode!=crate::runner::types::RunnerMode::App || matching[0].state!=crate::runner::state::RunnerState::Online || matching[0].current_job.is_some() {
         return Err((StatusCode::CONFLICT,"Start the unique matching native runner and wait until it is idle.".into()));
     }
     let remote=repo_json(&client,&token,&format!("{base}/actions/runners?per_page=100")).await?;

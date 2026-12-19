@@ -13,7 +13,7 @@ import { JobProgress } from "../components/JobProgress";
 import { DockerBadge } from "../components/DockerBadge";
 import { useJobSteps } from "../hooks/useJobSteps";
 import { useJobHistory } from "../hooks/useJobHistory";
-import { JobArtifactActions, useLocalJobArtifacts, distinctRunnerLogs, canInstallUpdate } from "../components/JobArtifactActions";
+import { JobArtifactActions, useLocalJobArtifacts, distinctRunnerLogs, canInstallUpdate, canInstallProject, hasSuccessfulArtifactJob } from "../components/JobArtifactActions";
 import { PendingLabJobs, isLabQueueRunner, labProject, projectSource, projectTitle, belongsToProject } from "../components/PendingLabJobs";
 import { BuildCommander, PackageArchive } from "../components/BuildCommander";
 import { RunnerWorkspace, type RunnerWorkspaceTab } from "../components/RunnerWorkspace";
@@ -640,7 +640,7 @@ function RunnerDetailBody() {
           </div>
         </div>
         <div className="bv-cockpit-artifact">
-            {!current_job && lastCompleted && <JobArtifactActions executionRepo={config.project?config.repo_owner+"/"+config.repo_name:undefined} hideInstalled files={localJobArtifacts} runUrl={lastCompleted.run_url} succeeded={lastCompleted.succeeded} jobName={lastCompleted.job_name} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>}
+            {!current_job && lastCompleted && <JobArtifactActions executionRepo={config.project?config.repo_owner+"/"+config.repo_name:undefined} hideInstalled files={localJobArtifacts} runUrl={lastCompleted.run_url} succeeded={lastCompleted.succeeded} jobName={lastCompleted.job_name} runnerId={config.id} canInstallFile={f=>!f.repo||hasSuccessfulArtifactJob(f,history,config.repo_owner+"/"+config.repo_name,config.name)} allowInstall={labProject(artifactRunner)==="buildverra"?canInstallUpdate(runners,runnerConnectionError):canInstallProject(runners,config.id,runnerConnectionError)}/>}
         </div>
 
         {!runnerConnectionError && runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={"queue-"+config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} refreshVersion={refreshVersion} />}
@@ -1077,7 +1077,7 @@ function RunnerDetailBody() {
                           </a>
                         </div>
                       </div>
-                      <JobArtifactActions executionRepo={config.project?config.repo_owner+"/"+config.repo_name:undefined} hideInstalled files={localJobArtifacts} runUrl={entry.run_url} succeeded={entry.succeeded} jobName={entry.job_name} allowInstall={canInstallUpdate(runners,runnerConnectionError)} />
+                      <JobArtifactActions executionRepo={config.project?config.repo_owner+"/"+config.repo_name:undefined} hideInstalled files={localJobArtifacts} runUrl={entry.run_url} succeeded={entry.succeeded} jobName={entry.job_name} runnerId={config.id} canInstallFile={f=>!f.repo||hasSuccessfulArtifactJob(f,history,config.repo_owner+"/"+config.repo_name,config.name)} allowInstall={labProject(artifactRunner)==="buildverra"?canInstallUpdate(runners,runnerConnectionError):canInstallProject(runners,config.id,runnerConnectionError)} />
                       {isExpanded && hasSteps && (
                         <div
                           style={{
@@ -1171,7 +1171,7 @@ function RunnerDetailBody() {
         )}
 
             </>),
-            packages: <PackageArchive key={"archive-"+config.id} files={localJobArtifacts} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>,
+            packages: <PackageArchive key={"archive-"+config.id} files={localJobArtifacts} runnerId={config.id} canInstallFile={f=>!f.repo||hasSuccessfulArtifactJob(f,history,config.repo_owner+"/"+config.repo_name,config.name)} allowInstall={labProject(artifactRunner)==="buildverra"?canInstallUpdate(runners,runnerConnectionError):canInstallProject(runners,config.id,runnerConnectionError)}/>,
             diagnostics: workspaceTab === "diagnostics" ? (
               <div className="bv-diagnostics">
                 <dl>

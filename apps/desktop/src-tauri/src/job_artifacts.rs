@@ -3,6 +3,8 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use tauri_plugin_opener::OpenerExt;
+#[cfg(windows)]
+static INSTALL_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Only allow canonical Buildverra MSI filenames, not arbitrary paths.
 pub(crate) fn self_build_version(filename: &str) -> Option<&str> {
@@ -76,8 +78,7 @@ pub async fn install_job_msi(app: tauri::AppHandle, state: tauri::State<'_, crat
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        static INSTALL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-        let _guard = INSTALL.try_lock().map_err(|_| "Update already in progress".to_string())?;
+        let _guard = INSTALL_LOCK.try_lock().map_err(|_| "Update already in progress".to_string())?;
         if self_build_version(&filename).is_none() {
             return Err("This artifact is not a supported Windows installer".into());
         }
@@ -205,6 +206,28 @@ struct RepoPackage {
     bytes: u64,
     held: bool,
 }
+// Local developer-preview adapters are deliberately narrow. A receipt or a
+// filename alone can never authorize execution. Future adapters require review.
+const RF_PREVIEWS: &[(&str,&str,&str)] = &[
+    ("0.9.23","renderfarm_0923","3b237672a8062755a628c53b2e2680d6a1c8896a"),
+    ("0.9.24","renderfarm_0924","ef4df9152b23e5b538964e3e10753e7c813a5ee6"),
+];
+fn no_hold(folder:&Path)->bool {
+    matches!(std::fs::symlink_metadata(folder.join("RELEASE-HOLD.txt")),Err(e) if e.kind()==std::io::ErrorKind::NotFound)
+}
+fn rf_preview_pin(receipt:&PackageReceipt)->Option<&'static str>{
+    if !receipt.owner.eq_ignore_ascii_case("derstyle") || !receipt.repo.eq_ignore_ascii_case("RenderFarm-Studio"){return None;}
+    RF_PREVIEWS.iter().find_map(|&(version,job,pin)|{
+        (receipt.version==version && receipt.job_name==job && receipt.filename==format!("RenderFarm_Studio_Windows_{version}.zip")).then_some(pin)
+    })
+}
+fn rf_preview_allowed(p:&RepoPackage)->bool{
+    let Some(pin)=rf_preview_pin(&p.receipt) else{return false;};
+    if !no_hold(&p.folder){return false;}
+    let Ok(source)=plain_file(&p.folder,"Source-Commit.txt") else{return false;};
+    matches!(std::fs::metadata(&source),Ok(m) if m.len()<=128) &&
+        std::fs::read_to_string(source).map(|s|s.trim()==pin).unwrap_or(false)
+}
 impl RepoPackage {
     fn json(&self)->serde_json::Value {
         let path=self.folder.join(&self.receipt.filename);
@@ -213,12 +236,13 @@ impl RepoPackage {
             "name":format!("{} {}",self.receipt.repo,self.receipt.version),"bytes":self.bytes,
             "path":display.strip_prefix(r"\\?\").unwrap_or(&display),
             "owner":self.receipt.owner,"repo":self.receipt.repo,"job_name":self.receipt.job_name,
-            "version":self.receipt.version,"review_only":self.held})
+            "version":self.receipt.version,"review_only":self.held,"local_preview_install":rf_preview_allowed(self),
+            "package_kind":if self.receipt.filename.starts_with("RenderFarm_Studio_Source_") && self.receipt.filename.ends_with(".zip") {"source"} else if self.receipt.filename.ends_with(".zip") {"zip"} else {"msi"}})
     }
 }
 fn read_package(folder: PathBuf, receipt: PackageReceipt, run:u64, attempt:u64, legacy:bool)->Option<RepoPackage> {
-    // The pinned RenderFarm coordinator writes ZIPs, not an MSI. Legacy ZIPs
-    // are review-only and can be opened as folders, never installed here.
+    // Pinned RenderFarm ZIPs are never production-approved. Only the dedicated
+    // local-preview installer may execute an allowlisted Windows archive.
     let rf_zip=legacy && receipt.owner.eq_ignore_ascii_case("derstyle") && receipt.repo.eq_ignore_ascii_case("RenderFarm-Studio") && receipt.filename.ends_with(".zip");
     if !safe_component(&receipt.filename) || !(receipt.filename.to_ascii_lowercase().ends_with(".msi")||rf_zip)
         || !safe_component(&receipt.job_name) || !safe_component(&receipt.version) {return None;}
@@ -279,9 +303,12 @@ fn repo_packages_at(base:&Path,owner:&str,repo:&str)->Vec<RepoPackage> {
                     let Some((run,attempt))=run_attempt(&name) else {continue;};
                     let Some(folder)=child_dir(&root,&name) else {continue;};
                     // Only the known pinned archive format. Never infer trust from filename.
-                    for filename in ["RenderFarm_Studio_Windows_0.9.23.zip","RenderFarm_Studio_Source_0.9.23.zip"]{
-                        let receipt=PackageReceipt{owner:owner.into(),repo:repo.into(),job_name:"renderfarm_0923".into(),version:"0.9.23".into(),filename:filename.into(),release_status:"review".into()};
-                        if let Some(p)=read_package(folder.clone(),receipt,run,attempt,true) {out.push(p);}
+                    for &(version,job,_) in RF_PREVIEWS {
+                        for kind in ["Windows","Source"] {
+                            let filename=format!("RenderFarm_Studio_{kind}_{version}.zip");
+                            let receipt=PackageReceipt{owner:owner.into(),repo:repo.into(),job_name:job.into(),version:version.into(),filename,release_status:"review".into()};
+                            if let Some(p)=read_package(folder.clone(),receipt,run,attempt,true) {out.push(p);}
+                        }
                     }
                 }
             }
@@ -312,18 +339,44 @@ pub fn open_repository_artifact_folder(app:tauri::AppHandle,owner:String,repo:St
     let p=find_repo_package(&owner,&repo,run,attempt,&job_name,&filename)?;
     app.opener().open_path(p.folder.to_string_lossy().into_owned(),None::<&str>).map_err(|e|e.to_string())
 }
+#[cfg(windows)]
+async fn check_project_install(state:&crate::AppState,runner_id:&str,owner:&str,repo:&str,run:u64,attempt:u64,job_name:&str,renderfarm:bool)->Result<(),String>{
+    let client=state.client.lock().await.clone_connection();
+    let runners=client.list_runners().await?;
+    if runners.iter().any(|r|r.current_job.is_some() || !matches!(r.state.as_str(),"online"|"offline") && r.pid.is_some()) {
+        return Err("Finish active jobs and resolve active runner errors before installing.".into());
+    }
+    let runner=runners.iter().find(|r|r.config.id==runner_id).ok_or("Project runner not found")?;
+    if !matches!(runner.state.as_str(),"online"|"offline") {return Err("Resolve this runner's status before installing.".into());}
+    let actual=format!("{}/{}",runner.config.repo_owner,runner.config.repo_name);
+    let source=runner.config.project.as_ref().and_then(|b|b.pointer("/recipe/source")).and_then(|v|v.as_str()).unwrap_or(&actual);
+    if !source.eq_ignore_ascii_case(&format!("{owner}/{repo}")) {return Err("Package is not for this runner's project.".into());}
+    if renderfarm && (!actual.eq_ignore_ascii_case("derstyle/Buildverra-Lab") ||
+        runner.config.project.as_ref().and_then(|b|b.pointer("/recipe/label")).and_then(|v|v.as_str())!=Some("renderfarm-local") ||
+        !runner.config.labels.iter().any(|v|v=="renderfarm-local")) {
+        return Err("RenderFarm preview requires its dedicated reviewed project runner.".into());
+    }
+    let prefix=format!("https://github.com/{actual}/actions/runs/").to_ascii_lowercase();
+    let history=client.get_runner_history(runner_id).await?;
+    let matched=history.iter().any(|entry|{
+        let matches_url=entry.run_url.as_deref().map(|u|u.to_ascii_lowercase()).and_then(|u|u.strip_prefix(&prefix).and_then(|s|s.split('/').next()).and_then(|s|s.parse::<u64>().ok()))==Some(run);
+        if !matches_url || entry.job_name!=job_name {return false;}
+        if let Some(latest)=&entry.latest_attempt {
+            latest.succeeded && u64::from(latest.attempt)==attempt && latest.runner_name==runner.config.name
+        } else {entry.succeeded && attempt==1}
+    });
+    if !matched {return Err("No matching successful local job/attempt in this runner's history. Rebuild in this runner before installing.".into());}
+    Ok(())
+}
 #[tauri::command]
-pub async fn install_repository_msi(state:tauri::State<'_,crate::AppState>,owner:String,repo:String,run:u64,attempt:u64,job_name:String,filename:String)->Result<(),String>{
+pub async fn install_repository_msi(state:tauri::State<'_,crate::AppState>,runner_id:String,owner:String,repo:String,run:u64,attempt:u64,job_name:String,filename:String)->Result<(),String>{
     #[cfg(not(windows))]
-    {let _=(state,owner,repo,run,attempt,job_name,filename);return Err("Windows installer only".into());}
+    {let _=(state,runner_id,owner,repo,run,attempt,job_name,filename);return Err("Windows installer only".into());}
     #[cfg(windows)]
     {
-        static INSTALL:tokio::sync::Mutex<()>=tokio::sync::Mutex::const_new(());
-        let _guard=INSTALL.try_lock().map_err(|_|"Installation already active".to_string())?;
-        let client=state.client.lock().await.clone_connection();
-        if client.list_runners().await?.iter().any(|r|r.current_job.is_some() || !matches!(r.state.as_str(),"online"|"offline")) {
-            return Err("Finish active jobs and resolve runner state before installing.".into());
-        }
+        let _guard=INSTALL_LOCK.try_lock().map_err(|_|"Installation already active".to_string())?;
+        check_project_install(&state,&runner_id,&owner,&repo,run,attempt,&job_name,false).await?;
+        if !filename.to_ascii_lowercase().ends_with(".msi"){return Err("Only MSI packages use Windows Installer.".into());}
         let (package,expected)=tauri::async_runtime::spawn_blocking(move||{
             let p=find_repo_package(&owner,&repo,run,attempt,&job_name,&filename)?;
             if p.held{return Err("Review only: package has no release approval or is under a security hold.".into());}
@@ -362,5 +415,117 @@ mod repository_package_tests {
         assert_eq!(run_attempt("run-123-attempt-2"),Some((123,2)));
         for s in ["run-0-attempt-1","run-01-attempt-1","run-1-attempt-0","run-1-attempt-2/.."]{assert_eq!(run_attempt(s),None);}
         for s in ["../evil","a/b","a\\b","x.","C:"]{assert!(!safe_component(s));}
+    }
+}
+
+// Explicit local-test installation, not production release authorization.
+// The installer is the pinned product's own update entrypoint, never a path
+// or command provided by a workflow receipt. Preserve Windows security policy.
+#[tauri::command]
+pub async fn install_renderfarm_preview(state:tauri::State<'_,crate::AppState>,runner_id:String,owner:String,repo:String,run:u64,attempt:u64,job_name:String,filename:String,confirmed:bool)->Result<(),String>{
+    #[cfg(not(windows))]
+    {let _=(state,runner_id,owner,repo,run,attempt,job_name,filename,confirmed);return Err("Windows installer only".into());}
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        if !confirmed {return Err("Explicit local test confirmation required.".into());}
+        let _guard=INSTALL_LOCK.try_lock().map_err(|_|"Installation already active".to_string())?;
+        check_project_install(&state,&runner_id,&owner,&repo,run,attempt,&job_name,true).await?;
+        let (package,expected,version)=tauri::async_runtime::spawn_blocking(move||{
+            let p=find_repo_package(&owner,&repo,run,attempt,&job_name,&filename)?;
+            if !rf_preview_allowed(&p){return Err("Not a pinned RenderFarm Windows preview or local test is on hold.".into());}
+            let package=plain_file(&p.folder,&filename)?;
+            let expected=verify(&p.folder,&package,&filename)?;
+            Ok::<_,String>((package,expected,p.receipt.version))
+        }).await.map_err(|e|e.to_string())??;
+        let root=std::env::var_os("SystemRoot").map(PathBuf::from).ok_or("Windows system directory unavailable")?;
+        let ps=root.join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
+        let cmd=root.join("System32").join("cmd.exe");
+        if !ps.is_file() || !cmd.is_file(){return Err("Windows PowerShell or Command Prompt unavailable".into());}
+        let package=package.to_string_lossy();
+        let package=package.strip_prefix(r"\\?\").unwrap_or(&package);
+        let script=r#"
+$ErrorActionPreference='Stop'
+$stage=Join-Path ([System.IO.Path]::GetTempPath()) ('Buildverra-RF-'+[Guid]::NewGuid().ToString('N'))
+[void][System.IO.Directory]::CreateDirectory($stage)
+try {
+    if (Test-Path -LiteralPath (Join-Path (Split-Path -Parent $env:BV_RF_PACKAGE) 'RELEASE-HOLD.txt')) {throw 'Release hold'}
+    $archive=Join-Path $stage 'verified.zip'
+    [System.IO.File]::Copy($env:BV_RF_PACKAGE,$archive,$false)
+    if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:BV_RF_HASH) {throw 'Checksum mismatch'}
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $zip=[System.IO.Compression.ZipFile]::OpenRead($archive)
+    $prefix='RenderFarm-Studio-'+$env:BV_RF_VERSION
+    $dest=Join-Path $stage 'payload'
+    [void][System.IO.Directory]::CreateDirectory($dest)
+    $payload=Join-Path $dest $prefix
+    $seen=[System.Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    try {
+        if ($zip.Entries.Count -lt 1 -or $zip.Entries.Count -gt 10000) {throw 'Unexpected ZIP entry count'}
+        [long]$total=0
+        foreach ($entry in $zip.Entries) {
+            $name=$entry.FullName.Replace('\','/')
+            if ($name.EndsWith('/')) {throw 'Unexpected directory entry; rebuild verified archive'}
+            $parts=$name.Split('/')
+            if ($parts.Length -lt 2 -or $parts[0] -cne $prefix) {throw 'Unexpected archive layout'}
+            foreach ($part in $parts) {
+                if ($part -eq '.' -or $part -eq '..' -or [string]::IsNullOrWhiteSpace($part) -or $part.EndsWith('.') -or $part.EndsWith(' ') -or $part.IndexOfAny([System.IO.Path]::GetInvalidFileNameChars()) -ge 0 -or $part -match '^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)') {throw 'Unsafe archive path'}
+            }
+            if (-not $seen.Add($name)) {throw 'Duplicate archive path'}
+            $total += $entry.Length
+            if ($entry.Length -gt 134217728 -or $total -gt 536870912) {throw 'Archive exceeds extraction limit'}
+            $target=[System.IO.Path]::GetFullPath((Join-Path $dest ($parts -join '\')))
+            if (-not $target.StartsWith($payload+'\',[StringComparison]::OrdinalIgnoreCase)) {throw 'Archive path escapes payload'}
+            [void][System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($target))
+            $inputStream=$entry.Open()
+            try {
+                $outputStream=[System.IO.File]::Open($target,[System.IO.FileMode]::CreateNew)
+                try {$inputStream.CopyTo($outputStream)} finally {$outputStream.Dispose()}
+            } finally {$inputStream.Dispose()}
+        }
+    } finally {$zip.Dispose()}
+    foreach ($required in @('INSTALL_WINDOWS.cmd','install.py','service_manager.py','farm_setup.py')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $payload $required) -PathType Leaf)) {throw 'Incomplete RenderFarm installer'}
+    }
+    # The visible product installer manages preflight, existing installation,
+    # running render jobs, shortcut preservation, restart and its own errors.
+    $launch=[System.Diagnostics.ProcessStartInfo]::new()
+    $launch.FileName=$env:BV_RF_CMD
+    $launch.Arguments='/d /c INSTALL_WINDOWS.cmd'
+    $launch.WorkingDirectory=$payload
+    $launch.UseShellExecute=$true
+    $result=[System.Diagnostics.Process]::Start($launch)
+    try {
+        $result.WaitForExit()
+        if ($result.ExitCode -ne 0) {throw ('RenderFarm installer exit code '+$result.ExitCode)}
+    } finally {$result.Dispose()}
+} finally {
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+}
+"#;
+        let mut process=tokio::process::Command::new(ps);
+        let result=process.args(["-NoLogo","-NoProfile","-NonInteractive","-Command",script])
+            .env("BV_RF_PACKAGE",package).env("BV_RF_HASH",expected).env("BV_RF_VERSION",version).env("BV_RF_CMD",cmd)
+            .creation_flags(0x08000000).output().await.map_err(|e|e.to_string())?;
+        if !result.status.success(){return Err(format!("Preview installation not completed: {}",String::from_utf8_lossy(&result.stderr)));}
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod preview_adapter_tests {
+    use super::*;
+    #[test]
+    fn only_pinned_product_windows_package_is_eligible() {
+        let mut receipt=PackageReceipt{owner:"derstyle".into(),repo:"RenderFarm-Studio".into(),job_name:"renderfarm_0924".into(),version:"0.9.24".into(),filename:"RenderFarm_Studio_Windows_0.9.24.zip".into(),release_status:"review".into()};
+        assert_eq!(rf_preview_pin(&receipt),Some("ef4df9152b23e5b538964e3e10753e7c813a5ee6"));
+        receipt.filename="RenderFarm_Studio_Source_0.9.24.zip".into();
+        assert_eq!(rf_preview_pin(&receipt),None);
+        receipt.filename="RenderFarm_Studio_Windows_0.9.24.zip".into();
+        receipt.repo="Other".into();
+        assert_eq!(rf_preview_pin(&receipt),None);
+        receipt.repo="RenderFarm-Studio".into();
+        receipt.job_name="renderfarm_0923".into();
+        assert_eq!(rf_preview_pin(&receipt),None);
     }
 }

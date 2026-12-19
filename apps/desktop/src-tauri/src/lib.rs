@@ -189,6 +189,7 @@ pub fn run() {
             job_artifacts::repository_artifacts,
             job_artifacts::open_repository_artifact_folder,
             job_artifacts::install_repository_msi,
+            job_artifacts::install_renderfarm_preview,
             environment::inspect_build_environment,
             environment::open_build_tool_installer,
             environment::setup_missing_build_tools,

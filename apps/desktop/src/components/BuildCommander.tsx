@@ -133,7 +133,7 @@ export function BuildCommander({ runner, runners, authenticated, onTools, onSetu
   </section>;
 }
 
-export function PackageArchive({ files, allowInstall }: { files: LocalArtifact[]; allowInstall: boolean }) {
+export function PackageArchive({ files, allowInstall,runnerId,canInstallFile }: { files: LocalArtifact[]; allowInstall: boolean;runnerId?:string;canInstallFile?:(file:LocalArtifact)=>boolean }) {
   const [query,setQuery] = useState("");
   const [page,setPage] = useState(0);
   const [error,setError] = useState("");
@@ -149,7 +149,7 @@ export function PackageArchive({ files, allowInstall }: { files: LocalArtifact[]
       </div>
       {error && <p role="alert">{error}</p>}
       <div style={{border:"1px solid var(--border)",borderRadius:8,overflow:"hidden"}}>
-        <LocalArtifactActions files={filtered.slice(currentPage*pageSize,(currentPage+1)*pageSize)} allowInstall={allowInstall} />
+        <LocalArtifactActions files={filtered.slice(currentPage*pageSize,(currentPage+1)*pageSize)} allowInstall={allowInstall} runnerId={runnerId} canInstallFile={canInstallFile} />
         {!filtered.length && <p className="text-muted">No matching packages.</p>}
       </div>
       <div style={{display:"flex",justifyContent:"space-between",alignItems:"center"}}>

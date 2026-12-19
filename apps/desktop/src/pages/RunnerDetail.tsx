@@ -14,10 +14,11 @@ import { DockerBadge } from "../components/DockerBadge";
 import { useJobSteps } from "../hooks/useJobSteps";
 import { useJobHistory } from "../hooks/useJobHistory";
 import { JobArtifactActions, useLocalJobArtifacts, distinctRunnerLogs, canInstallUpdate } from "../components/JobArtifactActions";
-import { PendingLabJobs, isLabQueueRunner, labProject, projectSource, projectTitle, matchesLabProjectJob } from "../components/PendingLabJobs";
+import { PendingLabJobs, isLabQueueRunner, labProject, projectSource, projectTitle, belongsToProject } from "../components/PendingLabJobs";
 import { BuildCommander, PackageArchive } from "../components/BuildCommander";
 import { RunnerWorkspace, type RunnerWorkspaceTab } from "../components/RunnerWorkspace";
 import { RunnerQuickSwitcher } from "../components/RunnerQuickSwitcher";
+import { NewRunnerWizard } from "../components/NewRunnerWizard";
 
 function formatUptime(secs: number): string {
   if (secs < 60) return `${secs}s`;
@@ -114,7 +115,7 @@ function RunnerDetailBody() {
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const { auth, handleUnauthorized } = useAuth();
   const isAuthenticated = auth.authenticated;
-  const { runners, loading, error: runnerConnectionError, startRunner, stopRunner, restartRunner, deleteRunner } =
+  const { runners, loading, error: runnerConnectionError, startRunner, stopRunner, restartRunner, deleteRunner, refresh:refreshRunners, createRunner, createBatch } =
     useOutletContext<RunnersContextType>();
   const { metrics } = useMetrics();
   const runner = runners.find((r) => r.config.id === id);
@@ -123,13 +124,22 @@ function RunnerDetailBody() {
     runner?.state === "busy",
   );
   const { history: rawHistory, refresh: refreshHistory } = useJobHistory(id);
-  const project = labProject(runner);
-  const history = project ? rawHistory.filter(e => matchesLabProjectJob(project, e.job_name)) : rawHistory;
-  const legacyHistory = project ? rawHistory.filter(e => !matchesLabProjectJob(project, e.job_name)) : [];
-  const lastCompleted = runner?.last_completed_job && (!project || matchesLabProjectJob(project,runner.last_completed_job.job_name)) ? runner.last_completed_job : null;
+  const project = runner && isLabQueueRunner(runner);
+  const history = project ? rawHistory.filter(e => belongsToProject(runner,e.job_name)) : rawHistory;
+  const legacyHistory = project ? rawHistory.filter(e => !belongsToProject(runner,e.job_name)) : [];
+  const lastCompleted = runner?.last_completed_job && (!project || belongsToProject(runner,runner.last_completed_job.job_name)) ? runner.last_completed_job : null;
+  const [refreshVersion,setRefreshVersion]=useState(0);
+  const [refreshingView,setRefreshingView]=useState(false);
+  const [setupProject,setSetupProject]=useState(false);
+  const refreshLock=useRef(false);
+  async function refreshView(){
+    if(refreshLock.current)return;refreshLock.current=true;setRefreshingView(true);
+    try{setRefreshVersion(v=>v+1);await Promise.all([refreshRunners(),refreshHistory()]);}
+    finally{refreshLock.current=false;setRefreshingView(false);}
+  }
   const artifactRunner = runners.find(r => r.config.id === id);
   const source = projectSource(artifactRunner);
-  const localJobArtifacts = useLocalJobArtifacts(source?.owner,source?.repo,labProject(artifactRunner)==="buildverra");
+  const localJobArtifacts = useLocalJobArtifacts(source?.owner,source?.repo,labProject(artifactRunner)==="buildverra",refreshVersion);
   const [expandedHistoryIndices, setExpandedHistoryIndices] = useState<Set<number>>(new Set());
   const expandedHistoryRef = useRef<HTMLDivElement | null>(null);
   const [deletingHistoryEntries, setDeletingHistoryEntries] = useState<Set<string>>(new Set());
@@ -304,6 +314,7 @@ function RunnerDetailBody() {
           </Link>
           <span className="breadcrumb-sep">›</span>
           <span className="breadcrumb-current">{config.name}</span>
+          <span className="text-muted" title="Source project">{source?.owner}/{source?.repo}</span>
           <span title={config.labels.join(", ")} style={{display:"inline-flex",gap:4,flexWrap:"wrap"}}>{config.labels.map(lbl=><span key={lbl} className="label-tag" style={{fontSize:10,padding:"1px 5px"}}>{lbl}</span>)}</span>
           <span
             title={config.id}
@@ -396,6 +407,7 @@ function RunnerDetailBody() {
               </div>
             )}
 
+            <button className="btn btn-secondary" disabled={refreshingView} onClick={()=>void refreshView()} title="Refresh runner data and build catalog; does not restart jobs">{refreshingView?"Refreshing…":"↻ Refresh"}</button>
             {/* Compact stats row */}
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems:"center" }}>
               <div className="flex items-center gap-8" style={{ fontSize: 13 }}>
@@ -624,14 +636,14 @@ function RunnerDetailBody() {
 
           </div>
           <div className="bv-cockpit-cell bv-cockpit-commander">
-            <BuildCommander key={config.id} runner={runner} runners={runners} authenticated={isAuthenticated && !runnerConnectionError} onTools={()=>setWorkspaceTab("diagnostics")}/>
+            <BuildCommander key={config.id} runner={runner} runners={runners} authenticated={isAuthenticated && !runnerConnectionError} onTools={()=>setWorkspaceTab("diagnostics")} onSetup={()=>setSetupProject(true)} refreshVersion={refreshVersion}/>
           </div>
         </div>
         <div className="bv-cockpit-artifact">
-            {!current_job && lastCompleted && <JobArtifactActions hideInstalled files={localJobArtifacts} runUrl={lastCompleted.run_url} succeeded={lastCompleted.succeeded} jobName={lastCompleted.job_name} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>}
+            {!current_job && lastCompleted && <JobArtifactActions executionRepo={config.project?config.repo_owner+"/"+config.repo_name:undefined} hideInstalled files={localJobArtifacts} runUrl={lastCompleted.run_url} succeeded={lastCompleted.succeeded} jobName={lastCompleted.job_name} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>}
         </div>
 
-        {!runnerConnectionError && runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={"queue-"+config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
+        {!runnerConnectionError && runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={"queue-"+config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} refreshVersion={refreshVersion} />}
 
 
         <RunnerWorkspace active={workspaceTab} onChange={setWorkspaceTab}
@@ -1065,7 +1077,7 @@ function RunnerDetailBody() {
                           </a>
                         </div>
                       </div>
-                      <JobArtifactActions hideInstalled files={localJobArtifacts} runUrl={entry.run_url} succeeded={entry.succeeded} jobName={entry.job_name} allowInstall={canInstallUpdate(runners,runnerConnectionError)} />
+                      <JobArtifactActions executionRepo={config.project?config.repo_owner+"/"+config.repo_name:undefined} hideInstalled files={localJobArtifacts} runUrl={entry.run_url} succeeded={entry.succeeded} jobName={entry.job_name} allowInstall={canInstallUpdate(runners,runnerConnectionError)} />
                       {isExpanded && hasSteps && (
                         <div
                           style={{
@@ -1182,6 +1194,7 @@ function RunnerDetailBody() {
 
       </div>
 
+      {setupProject && <NewRunnerWizard onClose={()=>setSetupProject(false)} onCreate={createRunner} onCreateBatch={createBatch} preselectedRepo={config.repo_owner+"/"+config.repo_name} onProjectCreated={newRunner=>{setSetupProject(false);void refreshRunners().then(()=>navigate("/runners/"+newRunner.config.id));}}/>}
       {confirmDelete && (
         <ConfirmDialog
           title="Delete Runner"

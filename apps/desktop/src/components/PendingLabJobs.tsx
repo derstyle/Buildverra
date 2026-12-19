@@ -16,9 +16,16 @@ export function labProject(runner: RunnerInfo | undefined): LabProject | null {
 export function matchesLabProjectJob(project:LabProject, jobName:string): boolean {
   return project==="buildverra" ? /^self_build_\d+$/.test(jobName) || jobName==="package" : /^renderfarm_\d+$/.test(jobName);
 }
-export function isLabQueueRunner(runner: RunnerInfo) { return labProject(runner)!==null; }
+export function belongsToProject(runner:RunnerInfo|undefined,jobName:string): boolean {
+  if(!runner)return false;
+  const legacy=labProject(runner);
+  if(legacy)return matchesLabProjectJob(legacy,jobName);
+  return runner.config.project ? jobName.startsWith(runner.config.project.recipe.job_prefix) : true;
+}
+export function isLabQueueRunner(runner: RunnerInfo) { return !!runner.config.project || labProject(runner)!==null; }
 export function projectSource(runner:RunnerInfo|undefined): {owner:string;repo:string}|null {
   if(!runner)return null;
+  if(runner.config.project){const [owner,repo]=runner.config.project.recipe.source.split("/");if(owner&&repo)return {owner,repo};}
   const project=labProject(runner);
   if(project==="buildverra")return {owner:"derstyle",repo:"Buildverra"};
   if(project==="renderfarm")return {owner:"derstyle",repo:"RenderFarm-Studio"};
@@ -26,7 +33,7 @@ export function projectSource(runner:RunnerInfo|undefined): {owner:string;repo:s
 }
 export function projectTitle(runner:RunnerInfo): string {
   const project=labProject(runner);
-  return project==="buildverra"?"Buildverra":project==="renderfarm"?"RenderFarm Studio":runner.config.repo_name;
+  return project==="buildverra"?"Buildverra":project==="renderfarm"?"RenderFarm Studio":projectSource(runner)?.repo||runner.config.repo_name;
 }
 export function queueSummary(runs: LabRun[]) {
   return {
@@ -37,8 +44,8 @@ export function queueSummary(runs: LabRun[]) {
   };
 }
 
-export function PendingLabJobs({ runner, authenticated, startRunner }: {
-  runner: RunnerInfo; authenticated: boolean; startRunner: (id: string) => Promise<void>;
+export function PendingLabJobs({ runner, authenticated, startRunner, refreshVersion=0 }: {
+  runner: RunnerInfo; authenticated: boolean; startRunner: (id: string) => Promise<void>; refreshVersion?:number;
 }) {
   const [runs, setRuns] = useState<LabRun[]>([]);
   const [checked, setChecked] = useState(false);
@@ -67,7 +74,7 @@ export function PendingLabJobs({ runner, authenticated, startRunner }: {
     // Mounted only while the runner is offline. Check once on entry;
     // further checks are explicit, not recurring GitHub API requests.
     return () => { alive = false; refreshRef.current = async () => {}; };
-  }, [authenticated, runner.config.id]);
+  }, [authenticated, runner.config.id, refreshVersion]);
   const { queued, active, waiting, other } = queueSummary(runs);
   const offline = runner.state === "offline";
   const busy = runner.state === "busy";

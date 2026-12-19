@@ -34,6 +34,8 @@ pub struct ContainerConfig {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunnerConfig {
+    #[serde(default)]
+    pub project: Option<serde_json::Value>,
     pub id: String,
     pub name: String,
     pub repo_owner: String,

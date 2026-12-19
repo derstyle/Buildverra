@@ -8,18 +8,18 @@ export function canInstallUpdate(runners: RunnerInfo[], connectionError: string 
 
 export type LocalArtifact = { run_id: string; attempt: string; name: string; bytes: number; path: string; owner?: string; repo?: string; job_name?: string; version?: string; review_only?: boolean };
 
-export function useLocalJobArtifacts(owner?:string, repo?:string, legacyBuildverra=false) {
+export function useLocalJobArtifacts(owner?:string, repo?:string, legacyBuildverra=false,refreshVersion=0) {
   const [files, setFiles] = useState<LocalArtifact[]>([]);
+  useEffect(()=>{setFiles([]);},[owner,repo,legacyBuildverra]);
   useEffect(() => {
     let alive = true;
-    setFiles([]);
     const refresh = () => (legacyBuildverra ? invoke<LocalArtifact[]>("local_artifacts") : owner&&repo ? invoke<LocalArtifact[]>("repository_artifacts",{owner,repo}) : Promise.resolve([]))
       .then(data => { if (alive) setFiles(data); })
       .catch(() => { /* Preserve known artifacts during temporary archive errors. */ });
     void refresh();
     const timer = window.setInterval(refresh, 4000);
     return () => { alive = false; window.clearInterval(timer); };
-  }, [owner,repo,legacyBuildverra]);
+  }, [owner,repo,legacyBuildverra,refreshVersion]);
   return files;
 }
 
@@ -39,7 +39,11 @@ export function distinctRunnerLogs(entries: LogEntry[]): LogEntry[] {
   });
 }
 
-export function jobArtifactMatches(file: LocalArtifact, runUrl: string | null | undefined, jobName: string): boolean {
+export function jobArtifactMatches(file: LocalArtifact, runUrl: string | null | undefined, jobName: string, executionRepo?:string): boolean {
+  if(executionRepo&&file.owner&&file.repo&&file.job_name===jobName){
+    const match=runUrl?.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/actions\/runs\/(\d+)(?:\/|$)/i);
+    if(match&& (match[1]+"/"+match[2]).toLowerCase()===executionRepo.toLowerCase()&&match[3]===file.run_id)return true;
+  }
   if(file.owner?.toLowerCase()==="derstyle" && file.repo?.toLowerCase()==="renderfarm-studio" && file.job_name?.startsWith("renderfarm_") && file.review_only){
     const match=runUrl?.match(/^https:\/\/github\.com\/derstyle\/Buildverra-Lab\/actions\/runs\/(\d+)(?:\/|$)/i);
     if(match)return match[1]===file.run_id && file.job_name===jobName;
@@ -60,8 +64,8 @@ export function isInstalledMsi(file: LocalArtifact, installedVersion: string | n
   return !!match && match[1] === installedVersion;
 }
 
-export function JobArtifactActions({ files, runUrl, succeeded, jobName, allowInstall, hideInstalled = false }: {
-  files: LocalArtifact[]; runUrl?: string | null; succeeded: boolean; jobName: string; allowInstall: boolean; hideInstalled?: boolean;
+export function JobArtifactActions({ files, runUrl, succeeded, jobName, allowInstall, hideInstalled = false, executionRepo }: {
+  files: LocalArtifact[]; runUrl?: string | null; succeeded: boolean; jobName: string; allowInstall: boolean; hideInstalled?: boolean; executionRepo?:string;
 }) {
   const [installedVersion, setInstalledVersion] = useState<string | null>(null);
   useEffect(() => {
@@ -72,7 +76,7 @@ export function JobArtifactActions({ files, runUrl, succeeded, jobName, allowIns
     }).catch(() => { /* Unknown installed version: keep the installer visible. */ });
     return () => { alive = false; };
   }, [hideInstalled]);
-  const items = succeeded ? files.filter(f => jobArtifactMatches(f, runUrl, jobName) && !(hideInstalled && isInstalledMsi(f, installedVersion))) : [];
+  const items = succeeded ? files.filter(f => jobArtifactMatches(f, runUrl, jobName,executionRepo) && !(hideInstalled && isInstalledMsi(f, installedVersion))) : [];
   if (!items.length) return null;
   return <LocalArtifactActions files={items} allowInstall={allowInstall} />;
 }

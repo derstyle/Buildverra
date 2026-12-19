@@ -1011,6 +1011,14 @@ impl RunnerManager {
         group_id: Option<String>,
         container: Option<types::ContainerConfig>,
     ) -> Result<RunnerInfo> {
+        self.create_with_project(repo_full_name,name,labels,mode,group_id,container,None).await
+    }
+
+    pub async fn create_with_project(
+        &self, repo_full_name: &str, name: Option<String>, labels: Option<Vec<String>>,
+        mode: Option<RunnerMode>, group_id: Option<String>, container: Option<types::ContainerConfig>,
+        project: Option<types::ProjectBinding>,
+    ) -> Result<RunnerInfo> {
         let parts: Vec<&str> = repo_full_name.split('/').collect();
         if parts.len() != 2 {
             bail!("Invalid repo name: expected 'owner/repo'");
@@ -1085,6 +1093,7 @@ impl RunnerManager {
 
         let runner = RunnerInfo {
             config: RunnerConfig {
+                project,
                 id: id.clone(),
                 name,
                 repo_owner: owner.to_string(),
@@ -1393,6 +1402,7 @@ impl RunnerManager {
         let runner = runners
             .get_mut(id)
             .ok_or_else(|| anyhow::anyhow!("Runner not found"))?;
+        if runner.config.project.is_some() && (req.labels.is_some() || req.mode.is_some()) { bail!("Managed project route is fixed; create a newly approved route to change it"); }
         if let Some(labels) = req.labels {
             runner.config.labels = labels;
         }
@@ -1577,6 +1587,8 @@ impl RunnerManager {
             .await
             .ok_or_else(|| anyhow::anyhow!("Runner not found"))?;
         let config = &runner.config;
+
+        crate::api::repos::validate_project_start(auth_token,config).await?;
 
         // Check both .runner and .runner_migrated (newer runner versions rename
         // the config file during a migration).
@@ -2856,6 +2868,7 @@ mod tests {
 
         let info = crate::runner::types::RunnerInfo {
             config: RunnerConfig {
+                project: None,
                 id: "abc".to_string(),
                 name: "test-runner".to_string(),
                 repo_owner: "owner".to_string(),
@@ -3194,6 +3207,7 @@ mod tests {
         let started_at = chrono::Utc::now() - chrono::Duration::seconds(10);
         let info = crate::runner::types::RunnerInfo {
             config: RunnerConfig {
+                project: None,
                 id: "x".to_string(),
                 name: "n".to_string(),
                 repo_owner: "o".to_string(),
@@ -3231,6 +3245,7 @@ mod tests {
         use crate::runner::types::{RunnerConfig, RunnerMode};
         let info = crate::runner::types::RunnerInfo {
             config: RunnerConfig {
+                project: None,
                 id: "x".to_string(),
                 name: "n".to_string(),
                 repo_owner: "o".to_string(),
@@ -3268,6 +3283,7 @@ mod tests {
         let now = chrono::Utc::now();
         let info = RunnerInfo {
             config: RunnerConfig {
+                project: None,
                 id: "runner-1".to_string(),
                 name: "n".to_string(),
                 repo_owner: "o".to_string(),
@@ -3318,6 +3334,7 @@ mod tests {
         use crate::runner::types::{RunnerConfig, RunnerMode};
         let info = RunnerInfo {
             config: RunnerConfig {
+                project: None,
                 id: "runner-1".to_string(),
                 name: "n".to_string(),
                 repo_owner: "o".to_string(),
@@ -3352,6 +3369,7 @@ mod tests {
         use crate::runner::types::{RunnerConfig, RunnerMode};
         let info = RunnerInfo {
             config: RunnerConfig {
+                project: None,
                 id: "runner-1".to_string(),
                 name: "n".to_string(),
                 repo_owner: "o".to_string(),
@@ -3386,6 +3404,7 @@ mod tests {
         use crate::runner::types::{RunnerConfig, RunnerMode};
         let info = RunnerInfo {
             config: RunnerConfig {
+                project: None,
                 id: "runner-1".to_string(),
                 name: "n".to_string(),
                 repo_owner: "o".to_string(),
@@ -3422,6 +3441,7 @@ mod tests {
         // Runner-2 is busy, has no own history, but is in a group with runner-1
         let info = RunnerInfo {
             config: RunnerConfig {
+                project: None,
                 id: "runner-2".to_string(),
                 name: "n2".to_string(),
                 repo_owner: "o".to_string(),
@@ -3470,6 +3490,7 @@ mod tests {
             "runner-1".to_string(),
             RunnerInfo {
                 config: RunnerConfig {
+                    project: None,
                     id: "runner-1".to_string(),
                     name: "n1".to_string(),
                     repo_owner: "o".to_string(),
@@ -3507,6 +3528,7 @@ mod tests {
         let now = chrono::Utc::now();
         let info = RunnerInfo {
             config: RunnerConfig {
+                project: None,
                 id: "runner-2".to_string(),
                 name: "n2".to_string(),
                 repo_owner: "o".to_string(),
@@ -3571,6 +3593,7 @@ mod tests {
             "runner-1".to_string(),
             RunnerInfo {
                 config: RunnerConfig {
+                    project: None,
                     id: "runner-1".to_string(),
                     name: "n1".to_string(),
                     repo_owner: "o".to_string(),
@@ -3609,6 +3632,7 @@ mod tests {
         let now = chrono::Utc::now();
         let info = RunnerInfo {
             config: RunnerConfig {
+                project: None,
                 id: "runner-1".to_string(),
                 name: "n".to_string(),
                 repo_owner: "o".to_string(),
@@ -3645,6 +3669,7 @@ mod tests {
         let now = chrono::Utc::now();
         let info = RunnerInfo {
             config: RunnerConfig {
+                project: None,
                 id: "runner-2".to_string(),
                 name: "n2".to_string(),
                 repo_owner: "o".to_string(),
@@ -3692,6 +3717,7 @@ mod tests {
             "runner-1".to_string(),
             RunnerInfo {
                 config: RunnerConfig {
+                    project: None,
                     id: "runner-1".to_string(),
                     name: "n1".to_string(),
                     repo_owner: "o".to_string(),
@@ -3930,6 +3956,7 @@ mod tests {
 
         let info = crate::runner::types::RunnerInfo {
             config: RunnerConfig {
+                project: None,
                 id: "abc".to_string(),
                 name: "test-runner".to_string(),
                 repo_owner: "owner".to_string(),
@@ -3980,6 +4007,7 @@ mod tests {
             runner_id.to_string(),
             RunnerInfo {
                 config: RunnerConfig {
+                    project: None,
                     id: runner_id.to_string(),
                     name: "test".to_string(),
                     repo_owner: "owner".to_string(),
@@ -4131,6 +4159,7 @@ mod tests {
             runner_id.to_string(),
             RunnerInfo {
                 config: RunnerConfig {
+                    project: None,
                     id: runner_id.to_string(),
                     name: "test-runner".to_string(),
                     repo_owner: "owner".to_string(),
@@ -4189,6 +4218,7 @@ mod tests {
                 id.to_string(),
                 RunnerInfo {
                     config: RunnerConfig {
+                        project: None,
                         id: id.to_string(),
                         name: name.to_string(),
                         repo_owner: "owner".to_string(),

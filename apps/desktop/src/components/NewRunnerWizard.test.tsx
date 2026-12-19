@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, act } from "@testing-library/react"
 import { NewRunnerWizard } from "./NewRunnerWizard";
 import { makeRepo } from "../test/factories";
 import { api } from "../api/commands";
+import { invoke } from "@tauri-apps/api/core";
 import { AuthProvider } from "../hooks/AuthContext";
 
 vi.mock("../api/commands", () => ({
@@ -13,10 +14,11 @@ vi.mock("../api/commands", () => ({
   },
 }));
 
+vi.mock("@tauri-apps/api/core",()=>({invoke:vi.fn()}));
 const mockRepos = [
-  makeRepo({ full_name: "org/frontend", id: 1 }),
+  makeRepo({ full_name: "org/frontend", id: 1, private:true }),
   makeRepo({ full_name: "org/backend", id: 2, private: true }),
-  makeRepo({ full_name: "other/utils", id: 3 }),
+  makeRepo({ full_name: "other/utils", id: 3, private:false }),
 ];
 
 async function renderWizard(props: Partial<Parameters<typeof NewRunnerWizard>[0]> = {}) {
@@ -250,5 +252,21 @@ describe("NewRunnerWizard", () => {
     await waitFor(() => {
       expect(screen.getByText(/Network error/)).toBeInTheDocument();
     });
+  });
+});
+
+describe("public project setup",()=>{
+  it("uses the chosen public source and approved private route, without direct native registration",async()=>{
+    const binding={recipe:{source:"other/utils",label:"utils-local",workflow:"utils.yml",catalog:"utils-targets.json",run_prefix:"Utils: ",job_prefix:"utils_",performance:false},source_id:3,coordinator_id:2,account_id:7};
+    vi.mocked(invoke).mockImplementation(async (cmd)=>(cmd==="project_routes"?{routes:[{coordinator:"org/backend",binding}]}:{config:{id:"project-1"}}) as never);
+    const {props}=await renderWizard();
+    fireEvent.click(await screen.findByText("other/utils"));
+    await screen.findByText("Project route available");
+    expect(screen.getByRole("button",{name:"Next"})).toBeDisabled();
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button",{name:"Next"}));
+    fireEvent.click(screen.getByRole("button",{name:"Launch Runner"}));
+    await waitFor(()=>expect(invoke).toHaveBeenCalledWith("create_project_runner",{request:expect.objectContaining({source:"other/utils",coordinator:"org/backend",approved:true,binding})}));
+    expect(props.onCreate).not.toHaveBeenCalled();
   });
 });

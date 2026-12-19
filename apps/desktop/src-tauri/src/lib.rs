@@ -178,6 +178,8 @@ pub fn run() {
             commands::health_check,
             thermal::thermal_snapshot,
             thermal::start_thermal_provider,
+            commands::project_routes,
+            commands::create_project_runner,
             commands::lab_build_status,
             commands::lab_build_dispatch,
             commands::local_artifacts,

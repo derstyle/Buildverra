@@ -1,4 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import type { ProjectRoute } from "../api/types";
 import { useRepos } from "../hooks/useRepos";
 import { api } from "../api/commands";
 import { openExternal } from "../utils/openExternal";
@@ -21,6 +23,7 @@ interface NewRunnerWizardProps {
   onCreate: (req: CreateRunnerRequest) => Promise<RunnerInfo>;
   onCreateBatch: (req: CreateBatchRequest) => Promise<BatchCreateResponse>;
   preselectedRepo?: string;
+  onProjectCreated?: (runner:RunnerInfo)=>void;
 }
 
 // Empty default — the daemon sets platform-appropriate labels (e.g. self-hosted, Windows, X64)
@@ -44,6 +47,7 @@ export function NewRunnerWizard({
   onCreate,
   onCreateBatch,
   preselectedRepo,
+  onProjectCreated,
 }: NewRunnerWizardProps) {
   const { repos, loading: reposLoading } = useRepos();
   const [step, setStep] = useState<0 | 1 | 2>(preselectedRepo ? 1 : 0);
@@ -73,6 +77,25 @@ export function NewRunnerWizard({
   const [launchError, setLaunchError] = useState<string | null>(null);
   const [launched, setLaunched] = useState(false);
   const [batchResults, setBatchResults] = useState<BatchResult[]>([]);
+  const [routes,setRoutes]=useState<ProjectRoute[]>([]);
+  const [coordinator,setCoordinator]=useState("");
+  const [routeChoice,setRouteChoice]=useState("");
+  const [routeLoading,setRouteLoading]=useState(false);
+  const [routeError,setRouteError]=useState("");
+  const [approved,setApproved]=useState(false);
+  const publicProject=selectedRepo?.private===false;
+  const route=routes.find(r=>r.coordinator===routeChoice);
+  useEffect(()=>{
+    if(!publicProject||!selectedRepo)return;
+    let alive=true;
+    setRoutes([]);setRouteChoice("");setApproved(false);setRouteError("");setRouteLoading(true);
+    void invoke<{routes:ProjectRoute[]}>("project_routes",{request:{source:selectedRepo.full_name,coordinator:coordinator||null}})
+      .then(data=>{if(alive){setRoutes(data.routes);if(data.routes.length===1)setRouteChoice(data.routes[0].coordinator);}})
+      .catch(err=>{if(alive)setRouteError(String(err));})
+      .finally(()=>{if(alive)setRouteLoading(false);});
+    return ()=>{alive=false;};
+  },[selectedRepo?.full_name,publicProject,coordinator]);
+  useEffect(()=>{ if(publicProject&&selectedRepo){setName(generateName(selectedRepo.name));setCount(1);setMode("app");} },[selectedRepo?.full_name,publicProject]);
 
   // Preflight — only offer "Container" mode if Docker is actually reachable.
   useEffect(() => {
@@ -113,6 +136,7 @@ export function NewRunnerWizard({
   }, [repos, search]);
 
   function handleSelectRepo(repo: RepoInfo) {
+    setCoordinator("");setApproved(false);setRoutes([]);setRouteChoice("");
     setSelectedRepo(repo);
     setName(generateName(repo.name));
     setStep(1);
@@ -129,6 +153,15 @@ export function NewRunnerWizard({
 
   async function handleLaunch() {
     if (!selectedRepo) return;
+    if(publicProject){
+      if(!route||!approved||!name.trim()||routeLoading)return;
+      setLaunching(true);setLaunchError(null);
+      try{
+        const result=await invoke<RunnerInfo>("create_project_runner",{request:{source:selectedRepo.full_name,coordinator:route.coordinator,binding:route.binding,name:name.trim(),approved:true}});
+        setLaunched(true);onProjectCreated?.(result);
+      }catch(err){setLaunchError(String(err));}finally{setLaunching(false);}
+      return;
+    }
     setLaunching(true);
     setLaunchError(null);
     const labels = labelsInput
@@ -190,7 +223,7 @@ export function NewRunnerWizard({
     .filter(Boolean);
 
   const isNextDisabled =
-    (count === 1 ? !name.trim() : false) || (mode === "container" && !containerImage.trim());
+    publicProject ? !name.trim()||!approved||!route||routeLoading : (count === 1 ? !name.trim() : false) || (mode === "container" && !containerImage.trim());
 
   return (
     <div className="dialog-overlay" onClick={onClose}>
@@ -248,7 +281,18 @@ export function NewRunnerWizard({
               Loading repository...
             </div>
           )}
-          {step === 1 && selectedRepo && (
+          {step === 1 && selectedRepo && publicProject && (
+            <div style={{display:"grid",gap:12}}>
+              <div><label className="form-label">Project</label><strong>{selectedRepo.full_name}</strong> <span className="text-muted">· Public source</span></div>
+              <div><label className="form-label" htmlFor="project-runner-name">Runner name</label><input id="project-runner-name" className="input" value={name} onChange={ev=>setName(ev.target.value)}/></div>
+              <div><strong>Controlled local execution</strong><p className="text-muted">Buildverra uses a reviewed private workflow rather than exposing your Windows runner to public workflow jobs.</p></div>
+              {routeLoading?<p role="status">Finding configured project route…</p>:routeError?<p role="alert" style={{color:"var(--accent-yellow)"}}>{routeError}</p>:!routes.length?<p role="alert">No private execution route found. Select a prepared execution repository below. Buildverra will not attach a host runner directly to this public project.</p>:null}
+              {routes.length>1&&<label>Execution route <select value={routeChoice} onChange={ev=>{setRouteChoice(ev.target.value);setApproved(false);}}><option value="">Select…</option>{routes.map(r=><option key={r.coordinator} value={r.coordinator}>{r.coordinator}</option>)}</select></label>}
+              {route&&<div className="card" style={{padding:12}}><strong style={{color:"var(--accent-green)"}}>Project route available</strong><p>{selectedRepo.name} · Dedicated local runner</p><details><summary>Execution details</summary><p>{route.coordinator} · {route.binding.recipe.workflow} · {route.binding.recipe.label}</p></details><label style={{display:"flex",gap:8,alignItems:"flex-start",marginTop:10}}><input type="checkbox" checked={approved} onChange={ev=>setApproved(ev.target.checked)}/>I trust the reviewed private workflow and its maintainers to build this project's pinned source on this computer.</label></div>}
+              <details open={!route&&!routeLoading}><summary>Execution setup</summary><p className="text-muted">Normally detected automatically. For a new project, choose a private repository containing a reviewed .buildverra-projects.json route.</p><select aria-label="Private execution repository" value={coordinator} onChange={ev=>setCoordinator(ev.target.value)}><option value="">Detect from existing runners</option>{repos.filter(r=>r.private).map(r=><option key={r.id} value={r.full_name}>{r.full_name}</option>)}</select></details>
+            </div>
+          )}
+          {step === 1 && selectedRepo && !publicProject && (
             <StepConfigure
               repo={selectedRepo}
               name={name}
@@ -266,7 +310,16 @@ export function NewRunnerWizard({
               onCount={setCount}
             />
           )}
-          {step === 2 && selectedRepo && !launched && (
+          {step === 2 && selectedRepo && publicProject && !launched && (
+            <div style={{display:"grid",gap:12}}>
+              <h3>Ready to create project runner</h3>
+              <p><strong>{name}</strong> · {selectedRepo.full_name}</p>
+              <p>One dedicated App runner. Only this project's configured builds. No build will start automatically.</p>
+              {route&&<details><summary>Execution details</summary><p>{route.coordinator} · {route.binding.recipe.workflow}</p></details>}
+              {launchError&&<p role="alert" style={{color:"var(--accent-red)"}}>{launchError}</p>}
+            </div>
+          )}
+          {step === 2 && selectedRepo && !publicProject && !launched && (
             <StepLaunch
               repo={selectedRepo}
               name={name}
@@ -331,7 +384,7 @@ export function NewRunnerWizard({
               </button>
             )}
             {step === 2 && (
-              <button className="btn btn-primary" disabled={launching} onClick={handleLaunch}>
+              <button className="btn btn-primary" disabled={launching||(publicProject&&(!approved||!route||routeLoading))} onClick={handleLaunch}>
                 {launching
                   ? "Launching..."
                   : count > 1

@@ -3,7 +3,11 @@ export interface ContainerConfig {
   extra_env?: [string, string][];
 }
 
+export interface ProjectRecipe { source:string; label:string; workflow:string; catalog:string; run_prefix:string; job_prefix:string; performance:boolean }
+export interface ProjectBinding { recipe:ProjectRecipe; source_id:number; coordinator_id:number; account_id:number }
+export interface ProjectRoute { coordinator:string; binding:ProjectBinding }
 export interface RunnerConfig {
+  project?: ProjectBinding | null;
   id: string;
   name: string;
   repo_owner: string;

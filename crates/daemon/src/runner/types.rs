@@ -22,8 +22,30 @@ pub struct ContainerConfig {
     pub extra_env: Vec<(String, String)>,
 }
 
+/// Reviewed private workflow route; public project identity is separate from execution.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectRecipe {
+    pub source: String,
+    pub label: String,
+    pub workflow: String,
+    pub catalog: String,
+    pub run_prefix: String,
+    pub job_prefix: String,
+    #[serde(default)]
+    pub performance: bool,
+}
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProjectBinding {
+    pub recipe: ProjectRecipe,
+    pub source_id: u64,
+    pub coordinator_id: u64,
+    pub account_id: u64,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunnerConfig {
+    #[serde(default, skip_serializing_if="Option::is_none")]
+    pub project: Option<ProjectBinding>,
     pub id: String,
     pub name: String,
     pub repo_owner: String,
@@ -210,6 +232,7 @@ mod tests {
     #[test]
     fn test_runner_config_serialize_without_group_id_omits_field() {
         let config = RunnerConfig {
+            project: None,
             id: "abc".to_string(),
             name: "test".to_string(),
             repo_owner: "owner".to_string(),
@@ -234,6 +257,7 @@ mod tests {
     #[test]
     fn test_runner_config_roundtrip_with_container() {
         let config = RunnerConfig {
+            project: None,
             id: "abc".to_string(),
             name: "test".to_string(),
             repo_owner: "owner".to_string(),

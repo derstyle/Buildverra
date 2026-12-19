@@ -4,11 +4,11 @@ import { api } from "../api/commands";
 import type { RunnerInfo } from "../api/types";
 import { LocalArtifactActions, type LocalArtifact } from "./JobArtifactActions";
 import { RepositoryBuildCommander } from "./RepositoryBuildCommander";
-import { isLabQueueRunner, labProject, projectTitle } from "./PendingLabJobs";
+import { isLabQueueRunner, labProject, projectTitle, projectSource } from "./PendingLabJobs";
 
 type Run = { id: number; status: string; conclusion: string | null; created_at: string; run_started_at: string | null; updated_at: string; run_attempt: number };
 
-export function BuildCommander({ runner, runners, authenticated, onTools }: { runner: RunnerInfo; runners: RunnerInfo[]; authenticated: boolean; onTools?: () => void }) {
+export function BuildCommander({ runner, runners, authenticated, onTools, onSetup, refreshVersion=0 }: { runner: RunnerInfo; runners: RunnerInfo[]; authenticated: boolean; onTools?: () => void; onSetup?:()=>void; refreshVersion?:number }) {
   const [runs, setRuns] = useState<Run[]>([]);
   const [target, setTarget] = useState("");
   const [targets, setTargets] = useState<string[]>([]);
@@ -21,17 +21,20 @@ export function BuildCommander({ runner, runners, authenticated, onTools }: { ru
   const polling = useRef(false);
   const action = useRef(false);
   const project = labProject(runner);
-  const lab = runners.filter(r=>project!==null && labProject(r)===project);
-  const eligible = project!==null && lab.length === 1 && lab[0].config.id === runner.config.id;
-  const dedicatedRF = runners.filter(r=>labProject(r)==="renderfarm");
-  const isPublicRF=runner.config.repo_owner.toLowerCase()==="derstyle" && runner.config.repo_name.toLowerCase()==="renderfarm-studio";
-  const coordinatorId=isPublicRF && dedicatedRF.length===1 ? dedicatedRF[0].config.id : undefined;
+  const managed=!!runner.config.project;
+  const source=projectSource(runner);
+  const sameSource=(r:RunnerInfo)=>{const p=projectSource(r);return p?.owner.toLowerCase()===source?.owner.toLowerCase()&&p?.repo.toLowerCase()===source?.repo.toLowerCase();};
+  const lab = runners.filter(r=>isLabQueueRunner(r)&&sameSource(r));
+  const eligible = isLabQueueRunner(runner) && lab.length === 1 && lab[0].config.id === runner.config.id;
+  const coordinatorId=!isLabQueueRunner(runner)&&lab.length===1 ? lab[0].config.id : undefined;
+  const [refreshing,setRefreshing]=useState(false);
+  const [lastRefresh,setLastRefresh]=useState<number|null>(null);
   const latest = runs[0];
   const active = runs.find(r => r.status !== "completed");
   const displayed = active || latest;
   async function refresh() {
     if (polling.current) return;
-    polling.current = true;
+    polling.current = true; setRefreshing(true);
     try {
       if (authenticated && eligible) {
         try {
@@ -39,14 +42,21 @@ export function BuildCommander({ runner, runners, authenticated, onTools }: { ru
           setRuns(result.runs);
           setTargets(result.targets);
           setTarget(current => result.targets.includes(current) ? current : (result.targets[0] ?? ""));
-          setReady(result.targets.length > 0); setStatusError("");
+          setReady(result.targets.length > 0); setStatusError("");setLastRefresh(Date.now());
         } catch(e) { setReady(false); setStatusError(String(e)); }
       } else { setReady(false); }
-    } finally { polling.current = false; }
+    } finally { polling.current = false;setRefreshing(false); }
   }
   useEffect(() => {
     void refresh();
-  }, [authenticated, eligible, runner.state]);
+  }, [authenticated, eligible, runner.state, refreshVersion]);
+  useEffect(()=>{
+    if(!authenticated||!eligible)return;
+    const visibleRefresh=()=>{if(document.visibilityState==="visible")void refresh();};
+    const timer=window.setInterval(visibleRefresh,60000);
+    window.addEventListener("focus",visibleRefresh);document.addEventListener("visibilitychange",visibleRefresh);
+    return()=>{window.clearInterval(timer);window.removeEventListener("focus",visibleRefresh);document.removeEventListener("visibilitychange",visibleRefresh);};
+  },[authenticated,eligible,runner.config.id]);
   useEffect(() => {
     if (!pending || runner.state === "busy") return;
     // Bounded status checks only after an explicit dispatch, never during builds.
@@ -90,22 +100,23 @@ export function BuildCommander({ runner, runners, authenticated, onTools }: { ru
   const label = statusError ? "Build status unavailable" : runner.state === "busy" ? "Building: " + (runner.current_job || "current job") : pending ? "Requested — waiting for GitHub" : !displayed ? "Ready for first package" : displayed.status === "completed" ? (displayed.conclusion === "success" ? "Last project build completed" : "Last project build: " + displayed.conclusion) : displayed.status === "queued" ? "Queued — waiting for runner" : displayed.status === "in_progress" ? "Building…" : displayed.status;
   const queueSeconds = displayed?.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.run_started_at) - Date.parse(displayed.created_at))/1000)) : null;
   const runSeconds = displayed?.status === "completed" && displayed.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.updated_at) - Date.parse(displayed.run_started_at))/1000)) : null;
-  if (!eligible && !isLabQueueRunner(runner)) return <RepositoryBuildCommander runner={runner} authenticated={authenticated} onTools={onTools} coordinatorId={coordinatorId}/>;
-  if (!eligible) return <section className="card" style={{padding:10}}><strong>Build Commander</strong><p>Multiple matching Lab runners: exact routing not configured.</p>{onTools&&<button className="btn btn-secondary" onClick={onTools}>Build tools</button>}</section>;
+  if (!eligible && !isLabQueueRunner(runner)) return <RepositoryBuildCommander runner={runner} authenticated={authenticated} onTools={onTools} coordinatorId={coordinatorId} onSetup={onSetup} refreshVersion={refreshVersion}/>;
+  if (!eligible) return <section className="card" style={{padding:10}}><strong>Build Commander</strong><p>Multiple matching project runners: exact routing not configured.</p>{onTools&&<button className="btn btn-secondary" onClick={onTools}>Build tools</button>}</section>;
   return <section className="card" style={{padding:10,marginTop:8}}>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
       <div>
         <strong style={{fontSize:13}}>Build Commander</strong>
         <div className="text-muted" style={{fontSize:11}}>{projectTitle(runner)} · private execution · local archive</div>
       </div>
-      {runner.state==="offline"?<button className="btn btn-primary" disabled={!authenticated||busy||!!pending} onClick={()=>{setBusy(true);setError("");void api.startRunner(runner.config.id).catch(e=>setError(String(e))).finally(()=>setBusy(false));}}>{busy?"Starting…":"Start runner"}</button>:<button className="btn btn-primary" disabled={!authenticated || !ready || !targets.includes(target) || !eligible || !!active || !!pending || busy || runner.state!=="online"} onClick={()=>void start()}>
+      {runner.state==="offline"?<button className="btn btn-primary" disabled={!authenticated||busy||!!pending} onClick={()=>{setBusy(true);setError("");void api.startRunner(runner.config.id).catch(e=>setError(String(e))).finally(()=>setBusy(false));}}>{busy?"Starting…":"Start runner"}</button>:<button className="btn btn-primary" disabled={!authenticated || !ready || refreshing || !targets.includes(target) || !eligible || !!active || !!pending || busy || runner.state!=="online"} onClick={()=>void start()}>
         {busy?"Starting…":runner.state==="busy"||active||pending?"Build active":"Start build"}
       </button>}
     </div>
     <div style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap",margin:"8px 0"}}>
       <label>Build <select value={target} disabled={runner.state==="busy"||busy||!!active||!!pending} onChange={e=>setTarget(e.target.value)}>{!targets.length && <option value="">Checking build catalog…</option>}{targets.map(t=><option key={t} value={t}>{targetName(t)}</option>)}</select></label>
-      {project==="buildverra" && target !== "artifact-inspector" && <label>Performance <select value={performance} disabled={runner.state==="busy"||busy||!!active||!!pending} onChange={e=>setPerformance(e.target.value)}><option value="background">Background</option><option value="balanced">Balanced</option><option value="maximum">Maximum</option></select></label>}
+      {(project==="buildverra" || (managed&&runner.config.project?.recipe.performance)) && target !== "artifact-inspector" && <label>Performance <select value={performance} disabled={runner.state==="busy"||busy||!!active||!!pending} onChange={e=>setPerformance(e.target.value)}><option value="background">Background</option><option value="balanced">Balanced</option><option value="maximum">Maximum</option></select></label>}
     </div>
+    <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}><button className="btn btn-secondary" disabled={!authenticated||refreshing} onClick={()=>void refresh()}>{refreshing?"Refreshing…":"Refresh builds"}</button><span className="text-muted" style={{fontSize:11}}>{statusError?"Last known catalog · build disabled":lastRefresh?"Updated "+new Date(lastRefresh).toLocaleTimeString():"Not checked yet"}</span></div>
     <p style={{margin:"5px 0",fontWeight:600,color:statusError?"var(--accent-yellow)":runner.state==="busy"||pending||active?"var(--accent-yellow)":displayed?.conclusion==="success"?"var(--accent-green)":"var(--text-primary)"}}>{label}</p>
     {!authenticated && <p className="text-muted" style={{fontSize:12}}>Sign in to GitHub first.</p>}
     {error && <p role="alert" style={{color:"var(--accent-red)"}}>{error}</p>}

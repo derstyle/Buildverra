@@ -81,6 +81,8 @@ pub fn create_router(state: AppState) -> Router {
         .route("/repos", get(api::repos::list_repos))
         .route("/repos/{owner}/{repo}/profile", get(api::repos::project_profile))
         .route("/repos/{owner}/{repo}/build-plan", get(api::repos::repository_build_plan).post(api::repos::repository_build_dispatch))
+        .route("/project/routes", post(api::repos::project_routes))
+        .route("/project/runners", post(api::repos::create_project_runner))
         .route("/lab/build/{id}", get(api::repos::lab_build_status).post(api::repos::lab_build_dispatch))
         .route(
             "/runners",

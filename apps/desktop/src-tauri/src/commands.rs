@@ -638,3 +638,16 @@ pub async fn repository_build_plan(state: State<'_, AppState>, owner: String, re
     let body=client.request(method,&format!("/repos/{owner}/{repo}/build-plan"),request.map(|r|r.to_string())).await?;
     serde_json::from_str(&body).map_err(|e|e.to_string())
 }
+
+#[tauri::command]
+pub async fn project_routes(state: State<'_, AppState>, request:serde_json::Value) -> Result<serde_json::Value,String> {
+    let client=state.client.lock().await.clone_connection();
+    let body=client.request("POST","/project/routes",Some(request.to_string())).await?;
+    serde_json::from_str(&body).map_err(|e|e.to_string())
+}
+#[tauri::command]
+pub async fn create_project_runner(state: State<'_, AppState>, request:serde_json::Value) -> Result<serde_json::Value,String> {
+    let client=state.client.lock().await.clone_connection();
+    let body=client.request("POST","/project/runners",Some(request.to_string())).await?;
+    serde_json::from_str(&body).map_err(|e|e.to_string())
+}

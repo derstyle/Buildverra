@@ -194,6 +194,7 @@ fn unsupported_catalog_entries_cannot_hide_or_duplicate_valid_builds() {
 }
 
 pub async fn lab_build_status(State(state): State<AppState>, axum::extract::Path(id):axum::extract::Path<String>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
+    if let Some(r)=state.runner_manager.get(&id).await {if r.config.project.is_some(){return managed_build(&state,r,None).await;}}
     let (_,project)=scoped_lab_runner(&state,&id).await?;
     let (client, token) = lab_client(&state).await?;
     let runs = lab_runs(&client,&token,project).await?;
@@ -202,6 +203,7 @@ pub async fn lab_build_status(State(state): State<AppState>, axum::extract::Path
 }
 
 pub async fn lab_build_dispatch(State(state): State<AppState>, axum::extract::Path(id):axum::extract::Path<String>, Json(request): Json<serde_json::Value>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
+    if let Some(r)=state.runner_manager.get(&id).await {if r.config.project.is_some(){return managed_build(&state,r,Some(request)).await;}}
     let target = request["target"].as_str().ok_or(repo_bad("Select a build target"))?;
     let performance = request["performance"].as_str().unwrap_or("balanced");
     let parallel_runners = request["parallel_runners"].as_u64().unwrap_or(1);
@@ -411,4 +413,183 @@ fn lab_project_bindings_reject_cross_project_and_public_listener() {
     assert!(!LabProject::RenderFarm.accepts("buildverra-028"));
     assert!(!LabProject::RenderFarm.accepts("artifact-inspector"));
     assert_ne!(LabProject::Buildverra.workflow(),LabProject::RenderFarm.workflow());
+}
+
+use crate::runner::types::{ProjectBinding, ProjectRecipe, RunnerConfig, RunnerInfo, RunnerMode};
+const ROUTES_FILE: &str = ".buildverra-projects.json";
+fn repo_name(s:&str)->bool {
+    s.split_once('/').is_some_and(|(o,r)|safe_repo_part(o)&&safe_repo_part(r))
+}
+fn valid_recipe(p:&ProjectRecipe)->bool {
+    repo_name(&p.source) && safe_repo_part(&p.label) &&
+    !["self-hosted","windows","x64","linux","macos","arm64"].contains(&p.label.to_ascii_lowercase().as_str()) &&
+    safe_repo_part(&p.workflow) && (p.workflow.ends_with(".yml")||p.workflow.ends_with(".yaml")) &&
+    safe_repo_part(&p.catalog) && p.catalog.ends_with(".json") &&
+    !p.run_prefix.is_empty() && p.run_prefix.len()<=100 && !p.run_prefix.chars().any(char::is_control) &&
+    !p.job_prefix.is_empty() && p.job_prefix.len()<=80 && p.job_prefix.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-')
+}
+fn api_client()->Result<reqwest::Client,RepoError>{
+    reqwest::Client::builder().timeout(std::time::Duration::from_secs(12)).redirect(reqwest::redirect::Policy::none()).build().map_err(|e|repo_bad(&e.to_string()))
+}
+async fn route_manifest(client:&reqwest::Client, token:&str, coordinator:&str)->Result<Option<(u64,String,Vec<ProjectRecipe>)>,RepoError>{
+    if !repo_name(coordinator){return Err(repo_bad("Invalid execution repository"));}
+    let base=format!("https://api.github.com/repos/{coordinator}");
+    let info=repo_json(client,token,&base).await?;
+    if info["private"].as_bool()!=Some(true) || info["permissions"]["push"].as_bool()!=Some(true){
+        return Err((StatusCode::FORBIDDEN,"Execution repository must be private and writable by the signed-in user.".into()));
+    }
+    let id=info["id"].as_u64().ok_or(repo_bad("Execution repository ID unavailable"))?;
+    let branch=info["default_branch"].as_str().filter(|s|!s.is_empty()).ok_or(repo_bad("Execution branch unavailable"))?.to_owned();
+    let r=client.get(format!("{base}/contents/{ROUTES_FILE}")).query(&[("ref",&branch)])
+        .bearer_auth(token).header("User-Agent","Buildverra").header("Accept","application/vnd.github.raw+json").send().await.map_err(|e|repo_bad(&e.to_string()))?;
+    if r.status()==reqwest::StatusCode::NOT_FOUND {return Ok(None);}
+    if !r.status().is_success(){return Err(repo_bad("Project route catalog unavailable"));}
+    let bytes=r.bytes().await.map_err(|e|repo_bad(&e.to_string()))?;
+    if bytes.len()>32768{return Err(repo_bad("Project route catalog too large"));}
+    let routes:Vec<ProjectRecipe>=serde_json::from_slice(&bytes).map_err(|e|repo_bad(&format!("Invalid project routes: {e}")))?;
+    let mut sources=std::collections::HashSet::new(); let mut labels=std::collections::HashSet::new();let mut workflows=std::collections::HashSet::new();let mut catalogs=std::collections::HashSet::new();
+    if routes.is_empty() || routes.len()>100 || routes.iter().any(|r|!valid_recipe(r) ||
+        !sources.insert(r.source.to_ascii_lowercase())||!labels.insert(r.label.to_ascii_lowercase())||
+        !workflows.insert(r.workflow.to_ascii_lowercase())||!catalogs.insert(r.catalog.to_ascii_lowercase())){
+        return Err(repo_bad("Each route must have a unique source repository, runner label, workflow and target catalog."));
+    }
+    Ok(Some((id,branch,routes)))
+}
+async fn source_identity(client:&reqwest::Client,token:&str,source:&str)->Result<(u64,u64),RepoError>{
+    if !repo_name(source){return Err(repo_bad("Invalid source repository"));}
+    let info=repo_json(client,token,&format!("https://api.github.com/repos/{source}")).await?;
+    if info["private"].as_bool()!=Some(false) || info["permissions"]["push"].as_bool()!=Some(true) ||
+      !info["full_name"].as_str().is_some_and(|s|s.eq_ignore_ascii_case(source)){
+        return Err((StatusCode::FORBIDDEN,"Managed public builds require your own writable public source repository.".into()));
+    }
+    let user=repo_json(client,token,"https://api.github.com/user").await?;
+    Ok((info["id"].as_u64().ok_or(repo_bad("Source repository ID unavailable"))?,user["id"].as_u64().ok_or(repo_bad("GitHub account ID unavailable"))?))
+}
+async fn route_for(client:&reqwest::Client,token:&str,source:&str,coordinator:&str, ids:(u64,u64))->Result<Option<ProjectBinding>,RepoError>{
+    let Some((id,_,routes))=route_manifest(client,token,coordinator).await? else{return Ok(None);};
+    Ok(routes.into_iter().find(|r|r.source.eq_ignore_ascii_case(source)).map(|recipe|ProjectBinding{recipe,source_id:ids.0,coordinator_id:id,account_id:ids.1}))
+}
+pub async fn project_routes(State(state):State<AppState>,Json(request):Json<serde_json::Value>)->Result<Json<serde_json::Value>,RepoError>{
+    let source=request["source"].as_str().ok_or(repo_bad("Select a project"))?;
+    let token=state.auth.token().await.ok_or((StatusCode::UNAUTHORIZED,"Sign in to GitHub first".into()))?;
+    let client=api_client()?;let ids=source_identity(&client,&token,source).await?;
+    let explicit=request["coordinator"].as_str();
+    let candidates:std::collections::BTreeSet<String>=if let Some(c)=explicit { [c.to_owned()].into_iter().collect() }else{
+        state.runner_manager.list().await.iter().map(|r|format!("{}/{}",r.config.repo_owner,r.config.repo_name)).filter(|r|!r.eq_ignore_ascii_case(source)).collect()
+    };
+    let mut found=Vec::new();
+    for c in candidates.into_iter().take(20){
+        match route_for(&client,&token,source,&c,ids).await {
+            Ok(Some(binding))=>found.push(serde_json::json!({"coordinator":c,"binding":binding})),
+            Ok(None)=>{},
+            Err(e) if explicit.is_some()=>return Err(e),
+            Err(_)=>{},
+        }
+    }
+    Ok(Json(serde_json::json!({"routes":found})))
+}
+pub async fn create_project_runner(State(state):State<AppState>,Json(request):Json<serde_json::Value>)->Result<Json<RunnerInfo>,RepoError>{
+    let _guard=DISPATCH_LOCK.lock().await;
+    if request["approved"].as_bool()!=Some(true){return Err(repo_bad("Review and approve the private execution route first."));}
+    let source=request["source"].as_str().ok_or(repo_bad("Select a project"))?;
+    let coordinator=request["coordinator"].as_str().ok_or(repo_bad("Select a private execution repository"))?;
+    let name=request["name"].as_str().filter(|n|!n.trim().is_empty()&&n.len()<=100).ok_or(repo_bad("Enter a runner name"))?;
+    let token=state.auth.token().await.ok_or((StatusCode::UNAUTHORIZED,"Sign in first".into()))?;
+    let client=api_client()?;let ids=source_identity(&client,&token,source).await?;
+    let binding=route_for(&client,&token,source,coordinator,ids).await?.ok_or(repo_bad("No configured route for this project."))?;
+    if request["binding"]!=serde_json::to_value(&binding).map_err(|e|repo_bad(&e.to_string()))?{return Err((StatusCode::CONFLICT,"Project route changed; review it again.".into()));}
+    let locals=state.runner_manager.list().await;
+    if locals.iter().any(|r|format!("{}/{}",r.config.repo_owner,r.config.repo_name).eq_ignore_ascii_case(coordinator)&&r.config.labels.iter().any(|l|l.eq_ignore_ascii_case(&binding.recipe.label))){
+        return Err((StatusCode::CONFLICT,"A runner already exists for this execution route. Open that runner instead.".into()));
+    }
+    if locals.iter().any(|r|format!("{}/{}",r.config.repo_owner,r.config.repo_name).eq_ignore_ascii_case(source)&&(r.state!=crate::runner::state::RunnerState::Offline||r.pid.is_some()||r.container_id.is_some())){
+        return Err((StatusCode::CONFLICT,"Stop the old public project runner first. Its history will be preserved.".into()));
+    }
+    let remote=repo_json(&client,&token,&format!("https://api.github.com/repos/{coordinator}/actions/runners?per_page=100")).await?;
+    let list=remote["runners"].as_array().ok_or(repo_bad("Runner registrations unavailable"))?;
+    if remote["total_count"].as_u64().unwrap_or(u64::MAX)>list.len() as u64||list.iter().any(|r|has_label(r,&binding.recipe.label)){
+        return Err((StatusCode::CONFLICT,"Execution label already registered or registrations cannot be verified. Resolve the old registration first.".into()));
+    }
+    let pending=managed_runs(&client,&token,&format!("https://api.github.com/repos/{coordinator}"),&binding.recipe).await?;
+    if pending.iter().any(|r|r["status"].as_str()!=Some("completed")){return Err((StatusCode::CONFLICT,"Resolve unfinished jobs for this project before creating the runner; no build was started.".into()));}
+    let runner=state.runner_manager.create_with_project(coordinator,Some(name.trim().to_owned()),Some(vec![binding.recipe.label.clone()]),Some(RunnerMode::App),None,None,Some(binding)).await.map_err(|e|repo_bad(&e.to_string()))?;
+    let id=runner.config.id.clone();let manager=state.runner_manager.clone();
+    tokio::spawn(async move{if let Err(e)=manager.register_and_start(&id,&token).await{
+        let _=manager.update_state_with_error(&id,crate::runner::state::RunnerState::Error,Some(format!("{e:#}"))).await;
+    }});
+    Ok(Json(runner))
+}
+fn has_label(r:&serde_json::Value,label:&str)->bool{
+    r["labels"].as_array().is_some_and(|ls|ls.iter().any(|l|l["name"].as_str().is_some_and(|n|n.eq_ignore_ascii_case(label))))
+}
+async fn validate_bound(client:&reqwest::Client,token:&str,config:&RunnerConfig)->Result<(String,String,Vec<ProjectRecipe>),RepoError>{
+    let binding=config.project.as_ref().ok_or(repo_bad("No approved project route"))?;
+    if config.mode!=RunnerMode::App||config.labels.len()!=1||!config.labels[0].eq_ignore_ascii_case(&binding.recipe.label){
+        return Err((StatusCode::FORBIDDEN,"Managed project execution label or mode was changed.".into()));
+    }
+    let coordinator=format!("{}/{}",config.repo_owner,config.repo_name);
+    let ids=source_identity(client,token,&binding.recipe.source).await?;
+    let Some((id,branch,routes))=route_manifest(client,token,&coordinator).await? else{return Err(repo_bad("Approved route was removed."));};
+    if ids!=(binding.source_id,binding.account_id)||id!=binding.coordinator_id||!routes.contains(&binding.recipe){
+        return Err((StatusCode::FORBIDDEN,"Project route or account changed. Set up and approve the new route before running.".into()));
+    }
+    Ok((format!("https://api.github.com/repos/{coordinator}"),branch,routes))
+}
+pub(crate) async fn validate_project_start(token:&str,config:&RunnerConfig)->anyhow::Result<()>{
+    if config.project.is_some(){
+        let client=api_client().map_err(|(_,m)|anyhow::anyhow!(m))?;
+        validate_bound(&client,token,config).await.map_err(|(_,m)|anyhow::anyhow!(m))?;
+    }
+    Ok(())
+}
+async fn managed_catalog(client:&reqwest::Client,token:&str,base:&str,branch:&str,recipe:&ProjectRecipe)->Result<Vec<String>,RepoError>{
+    let res=client.get(format!("{base}/contents/{}",recipe.catalog)).query(&[("ref",branch)]).bearer_auth(token).header("User-Agent","Buildverra").header("Accept","application/vnd.github.raw+json").send().await.map_err(|e|repo_bad(&e.to_string()))?;
+    if !res.status().is_success(){return Err(repo_bad("Project build catalog unavailable."));}
+    let bytes=res.bytes().await.map_err(|e|repo_bad(&e.to_string()))?;
+    if bytes.len()>32768{return Err(repo_bad("Project build catalog too large."));}
+    let targets:Vec<String>=serde_json::from_slice(&bytes).map_err(|e|repo_bad(&e.to_string()))?;
+    let unique:std::collections::HashSet<_>=targets.iter().collect();
+    if targets.is_empty()||targets.len()>200||unique.len()!=targets.len()||targets.iter().any(|t|!safe_repo_part(t)){return Err(repo_bad("Invalid project build catalog."));}
+    Ok(targets)
+}
+async fn managed_runs(client:&reqwest::Client,token:&str,base:&str,recipe:&ProjectRecipe)->Result<Vec<serde_json::Value>,RepoError>{
+    let data=repo_json(client,token,&format!("{base}/actions/workflows/{}/runs?event=workflow_dispatch&per_page=100",recipe.workflow)).await?;
+    let runs=data["workflow_runs"].as_array().ok_or(repo_bad("Project run status unavailable"))?;
+    Ok(runs.iter().filter(|r|r["display_title"].as_str().is_some_and(|v|v.starts_with(recipe.run_prefix.as_str()))||r["status"].as_str()!=Some("completed")).cloned().collect())
+}
+async fn managed_build(state:&AppState,runner:RunnerInfo,request:Option<serde_json::Value>)->Result<Json<serde_json::Value>,RepoError>{
+    let _guard=DISPATCH_LOCK.lock().await;
+    let token=state.auth.token().await.ok_or((StatusCode::UNAUTHORIZED,"Sign in first".into()))?;
+    let client=api_client()?;let (base,branch,routes)=validate_bound(&client,&token,&runner.config).await?;
+    let binding=runner.config.project.as_ref().ok_or(repo_bad("Project binding missing"))?;let recipe=&binding.recipe;
+    let targets=managed_catalog(&client,&token,&base,&branch,recipe).await?;
+    let runs=managed_runs(&client,&token,&base,recipe).await?;
+    if let Some(req)=request{
+        let target=req["target"].as_str().ok_or(repo_bad("Select a build"))?;
+        if !targets.iter().any(|t|t==target){return Err(repo_bad("Target not in this project's reviewed catalog."));}
+        let local=state.runner_manager.list().await;
+        let matching:Vec<_>=local.iter().filter(|r|r.config.repo_owner.eq_ignore_ascii_case(&runner.config.repo_owner)&&r.config.repo_name.eq_ignore_ascii_case(&runner.config.repo_name)&&r.config.labels.iter().any(|l|l.eq_ignore_ascii_case(&recipe.label))).collect();
+        if matching.len()!=1||matching[0].config.id!=runner.config.id||matching[0].state!=crate::runner::state::RunnerState::Online||matching[0].current_job.is_some()||matching[0].config.project.as_ref()!=Some(binding){
+            return Err((StatusCode::CONFLICT,"Start the unique project runner and wait until idle.".into()));
+        }
+        let remote=repo_json(&client,&token,&format!("{base}/actions/runners?per_page=100")).await?;let list=remote["runners"].as_array().ok_or(repo_bad("Runner status unavailable"))?;
+        let candidates:Vec<_>=list.iter().filter(|r|has_label(r,&recipe.label)).collect();
+        if remote["total_count"].as_u64().unwrap_or(u64::MAX)>list.len() as u64||candidates.len()!=1||candidates[0]["name"].as_str()!=Some(runner.config.name.as_str())||candidates[0]["status"].as_str()!=Some("online")||candidates[0]["busy"].as_bool()!=Some(false)||routes.iter().any(|r|r.label!=recipe.label&&has_label(candidates[0],&r.label)){
+            return Err((StatusCode::CONFLICT,"GitHub must confirm the unique idle project executor, with no other project label.".into()));
+        }
+        if runs.iter().any(|r|r["status"].as_str()!=Some("completed")){return Err((StatusCode::CONFLICT,"A project build is already active.".into()));}
+        let performance=req["performance"].as_str().unwrap_or("balanced");let parallel=req["parallel_runners"].as_u64().unwrap_or(1);
+        if !matches!(performance,"background"|"balanced"|"maximum")||!(1..=10).contains(&parallel){return Err(repo_bad("Invalid build performance budget"));}
+        let res=client.post(format!("{base}/actions/workflows/{}/dispatches",recipe.workflow)).bearer_auth(&token).header("User-Agent","Buildverra")
+            .json(&serde_json::json!({"ref":branch,"inputs":{"target":target,"performance":performance,"parallel_runners":parallel.to_string(),"upload_to_github":false}})).send().await.map_err(|e|repo_bad(&e.to_string()))?;
+        if !res.status().is_success(){return Err((StatusCode::BAD_GATEWAY,format!("GitHub dispatch failed: HTTP {}",res.status())));}
+        return Ok(Json(serde_json::json!({"accepted":true,"previous_run_id":runs.first().and_then(|r|r["id"].as_u64())})));
+    }
+    Ok(Json(serde_json::json!({"runs":runs,"targets":targets,"project":recipe.source})))
+}
+#[cfg(test)]
+#[test]
+fn managed_project_recipe_rejects_unsafe_paths_and_generic_labels(){
+    let mut p=ProjectRecipe{source:"owner/source".into(),label:"source-local".into(),workflow:"local.yml".into(),catalog:"targets.json".into(),run_prefix:"Source: ".into(),job_prefix:"source_".into(),performance:false};
+    assert!(valid_recipe(&p)); p.label="self-hosted".into();assert!(!valid_recipe(&p));p.label="source-local".into();p.catalog="../targets.json".into();assert!(!valid_recipe(&p));
 }

@@ -8,19 +8,18 @@ export function canInstallUpdate(runners: RunnerInfo[], connectionError: string 
 
 export type LocalArtifact = { run_id: string; attempt: string; name: string; bytes: number; path: string; owner?: string; repo?: string; job_name?: string; version?: string; review_only?: boolean };
 
-export function useLocalJobArtifacts(owner?:string, repo?:string) {
+export function useLocalJobArtifacts(owner?:string, repo?:string, legacyBuildverra=false) {
   const [files, setFiles] = useState<LocalArtifact[]>([]);
   useEffect(() => {
     let alive = true;
     setFiles([]);
-    const lab = owner?.toLowerCase()==="derstyle" && repo?.toLowerCase()==="buildverra-lab";
-    const refresh = () => (lab || !owner || !repo ? invoke<LocalArtifact[]>("local_artifacts") : invoke<LocalArtifact[]>("repository_artifacts",{owner,repo}))
+    const refresh = () => (legacyBuildverra ? invoke<LocalArtifact[]>("local_artifacts") : owner&&repo ? invoke<LocalArtifact[]>("repository_artifacts",{owner,repo}) : Promise.resolve([]))
       .then(data => { if (alive) setFiles(data); })
       .catch(() => { /* Preserve known artifacts during temporary archive errors. */ });
     void refresh();
     const timer = window.setInterval(refresh, 4000);
     return () => { alive = false; window.clearInterval(timer); };
-  }, [owner,repo]);
+  }, [owner,repo,legacyBuildverra]);
   return files;
 }
 
@@ -41,6 +40,10 @@ export function distinctRunnerLogs(entries: LogEntry[]): LogEntry[] {
 }
 
 export function jobArtifactMatches(file: LocalArtifact, runUrl: string | null | undefined, jobName: string): boolean {
+  if(file.owner?.toLowerCase()==="derstyle" && file.repo?.toLowerCase()==="renderfarm-studio" && file.job_name?.startsWith("renderfarm_") && file.review_only){
+    const match=runUrl?.match(/^https:\/\/github\.com\/derstyle\/Buildverra-Lab\/actions\/runs\/(\d+)(?:\/|$)/i);
+    if(match)return match[1]===file.run_id && file.job_name===jobName;
+  }
   if(file.owner && file.repo){
     const match=runUrl?.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+)\/actions\/runs\/(\d+)(?:\/|$)/i);
     return !!match && match[1].toLowerCase()===file.owner.toLowerCase() && match[2].toLowerCase()===file.repo.toLowerCase() && match[3]===file.run_id && file.job_name===jobName;

@@ -4,7 +4,7 @@ import { api } from "../api/commands";
 import type { RunnerInfo } from "../api/types";
 import { LocalArtifactActions, type LocalArtifact } from "./JobArtifactActions";
 import { RepositoryBuildCommander } from "./RepositoryBuildCommander";
-import { isLabQueueRunner } from "./PendingLabJobs";
+import { isLabQueueRunner, labProject, projectTitle } from "./PendingLabJobs";
 
 type Run = { id: number; status: string; conclusion: string | null; created_at: string; run_started_at: string | null; updated_at: string; run_attempt: number };
 
@@ -20,8 +20,12 @@ export function BuildCommander({ runner, runners, authenticated, onTools }: { ru
   const [statusError, setStatusError] = useState("");
   const polling = useRef(false);
   const action = useRef(false);
-  const lab = runners.filter(isLabQueueRunner);
-  const eligible = isLabQueueRunner(runner) && lab.length === 1 && lab[0].config.id === runner.config.id;
+  const project = labProject(runner);
+  const lab = runners.filter(r=>project!==null && labProject(r)===project);
+  const eligible = project!==null && lab.length === 1 && lab[0].config.id === runner.config.id;
+  const dedicatedRF = runners.filter(r=>labProject(r)==="renderfarm");
+  const isPublicRF=runner.config.repo_owner.toLowerCase()==="derstyle" && runner.config.repo_name.toLowerCase()==="renderfarm-studio";
+  const coordinatorId=isPublicRF && dedicatedRF.length===1 ? dedicatedRF[0].config.id : undefined;
   const latest = runs[0];
   const active = runs.find(r => r.status !== "completed");
   const displayed = active || latest;
@@ -31,7 +35,7 @@ export function BuildCommander({ runner, runners, authenticated, onTools }: { ru
     try {
       if (authenticated && eligible) {
         try {
-          const result = await invoke<{ runs: Run[]; targets: string[] }>("lab_build_status");
+          const result = await invoke<{ runs: Run[]; targets: string[] }>("lab_build_status",{runnerId:runner.config.id});
           setRuns(result.runs);
           setTargets(result.targets);
           setTarget(current => result.targets.includes(current) ? current : (result.targets[0] ?? ""));
@@ -66,9 +70,8 @@ export function BuildCommander({ runner, runners, authenticated, onTools }: { ru
       if (performance === "maximum" && runners.some(r=>r.config.id!==current.config.id && r.state==="busy")) {
         if (!window.confirm("Another runner is building. Maximum may reduce overall throughput. Continue?")) return;
       }
-      if (current.state === "offline") await api.startRunner(current.config.id);
-      else if (current.state !== "online") throw new Error("Lab runner is not idle.");
-      const result = await invoke<{ accepted: boolean; previous_run_id: number | null }>("lab_build_dispatch", { target, performance, parallelRunners: Math.min(10, Math.max(1, 1 + runners.filter(r=>r.config.id!==current.config.id && (r.state==="online" || r.state==="busy")).length)) });
+      if (current.state !== "online") throw new Error("Start this project runner and wait until it is idle.");
+      const result = await invoke<{ accepted: boolean; previous_run_id: number | null }>("lab_build_dispatch", { runnerId:runner.config.id, target, performance, parallelRunners: Math.min(10, Math.max(1, 1 + runners.filter(r=>r.config.id!==current.config.id && (r.state==="online" || r.state==="busy")).length)) });
       if (!result.accepted) throw new Error("GitHub did not accept the request.");
       setPending({ previous: result.previous_run_id, since: Date.now() });
       void refresh();
@@ -84,24 +87,24 @@ export function BuildCommander({ runner, runners, authenticated, onTools }: { ru
     }
     return t;
   };
-  const label = statusError ? "Build status unavailable" : runner.state === "busy" ? "Building: " + (runner.current_job || "current job") : pending ? "Requested — waiting for GitHub" : !displayed ? "Ready for first package" : displayed.status === "completed" ? (displayed.conclusion === "success" ? "Last Lab build completed" : "Last Lab build: " + displayed.conclusion) : displayed.status === "queued" ? "Queued — waiting for runner" : displayed.status === "in_progress" ? "Building…" : displayed.status;
+  const label = statusError ? "Build status unavailable" : runner.state === "busy" ? "Building: " + (runner.current_job || "current job") : pending ? "Requested — waiting for GitHub" : !displayed ? "Ready for first package" : displayed.status === "completed" ? (displayed.conclusion === "success" ? "Last project build completed" : "Last project build: " + displayed.conclusion) : displayed.status === "queued" ? "Queued — waiting for runner" : displayed.status === "in_progress" ? "Building…" : displayed.status;
   const queueSeconds = displayed?.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.run_started_at) - Date.parse(displayed.created_at))/1000)) : null;
   const runSeconds = displayed?.status === "completed" && displayed.run_started_at ? Math.max(0, Math.round((Date.parse(displayed.updated_at) - Date.parse(displayed.run_started_at))/1000)) : null;
-  if (!eligible && !isLabQueueRunner(runner)) return <RepositoryBuildCommander runner={runner} authenticated={authenticated} onTools={onTools} coordinatorId={lab.length===1?lab[0].config.id:undefined}/>;
+  if (!eligible && !isLabQueueRunner(runner)) return <RepositoryBuildCommander runner={runner} authenticated={authenticated} onTools={onTools} coordinatorId={coordinatorId}/>;
   if (!eligible) return <section className="card" style={{padding:10}}><strong>Build Commander</strong><p>Multiple matching Lab runners: exact routing not configured.</p>{onTools&&<button className="btn btn-secondary" onClick={onTools}>Build tools</button>}</section>;
   return <section className="card" style={{padding:10,marginTop:8}}>
     <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}>
       <div>
         <strong style={{fontSize:13}}>Build Commander</strong>
-        <div className="text-muted" style={{fontSize:11}}>Private Lab · local archive · no upload</div>
+        <div className="text-muted" style={{fontSize:11}}>{projectTitle(runner)} · private execution · local archive</div>
       </div>
-      <button className="btn btn-primary" disabled={!authenticated || !ready || !targets.includes(target) || !eligible || !!active || !!pending || busy || !["offline","online"].includes(runner.state)} onClick={()=>void start()}>
+      {runner.state==="offline"?<button className="btn btn-primary" disabled={!authenticated||busy||!!pending} onClick={()=>{setBusy(true);setError("");void api.startRunner(runner.config.id).catch(e=>setError(String(e))).finally(()=>setBusy(false));}}>{busy?"Starting…":"Start runner"}</button>:<button className="btn btn-primary" disabled={!authenticated || !ready || !targets.includes(target) || !eligible || !!active || !!pending || busy || runner.state!=="online"} onClick={()=>void start()}>
         {busy?"Starting…":runner.state==="busy"||active||pending?"Build active":"Start build"}
-      </button>
+      </button>}
     </div>
     <div style={{display:"flex",gap:12,alignItems:"center",flexWrap:"wrap",margin:"8px 0"}}>
       <label>Build <select value={target} disabled={runner.state==="busy"||busy||!!active||!!pending} onChange={e=>setTarget(e.target.value)}>{!targets.length && <option value="">Checking build catalog…</option>}{targets.map(t=><option key={t} value={t}>{targetName(t)}</option>)}</select></label>
-      {target !== "artifact-inspector" && <label>Performance <select value={performance} disabled={runner.state==="busy"||busy||!!active||!!pending} onChange={e=>setPerformance(e.target.value)}><option value="background">Background</option><option value="balanced">Balanced</option><option value="maximum">Maximum</option></select></label>}
+      {project==="buildverra" && target !== "artifact-inspector" && <label>Performance <select value={performance} disabled={runner.state==="busy"||busy||!!active||!!pending} onChange={e=>setPerformance(e.target.value)}><option value="background">Background</option><option value="balanced">Balanced</option><option value="maximum">Maximum</option></select></label>}
     </div>
     <p style={{margin:"5px 0",fontWeight:600,color:statusError?"var(--accent-yellow)":runner.state==="busy"||pending||active?"var(--accent-yellow)":displayed?.conclusion==="success"?"var(--accent-green)":"var(--text-primary)"}}>{label}</p>
     {!authenticated && <p className="text-muted" style={{fontSize:12}}>Sign in to GitHub first.</p>}
@@ -110,7 +113,8 @@ export function BuildCommander({ runner, runners, authenticated, onTools }: { ru
     {pending && Date.now()-pending.since>90000 && <p className="text-muted">Request accepted but not yet visible. Check GitHub before retrying.</p>}
       <details style={{marginTop:4,fontSize:12}}><summary style={{cursor:"pointer"}}>Details</summary>
         <button className="btn btn-secondary" onClick={()=>void refresh()}>Refresh build catalog</button> {onTools&&<button className="btn btn-secondary" onClick={onTools}>Build tools</button>}
-        <p className="text-muted">Starts this Lab runner if stopped. Jobs run with this Windows user’s permissions.</p>
+        {project==="renderfarm"&&<p className="text-muted">Python package build · fixed validated build procedure.</p>}
+        <p className="text-muted">Only the unique runner bound to this project can execute its build. No fallback to another runner. Jobs run with this Windows user’s permissions.</p>
         <p className="text-muted">GitHub queue: {queueSeconds===null?"—":queueSeconds+" s (approx.)"} · Run: {runSeconds===null?"—":runSeconds+" s (approx.)"}</p>
         {displayed && <p>Run {displayed.id} · attempt {displayed.run_attempt} · {displayed.status}</p>}
         <p className="text-muted">Local archive only. Cloud upload is not requested.</p>

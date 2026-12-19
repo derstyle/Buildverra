@@ -58,8 +58,8 @@ export function RepositoryBuildCommander({runner,authenticated,onTools,coordinat
     </div>:data?<p className="text-muted">No repository build recipe yet. Add .buildverra.json for direct dispatch, or use existing GitHub workflows.</p>:null}
     {publicSource?<div style={{display:"grid",gap:8,marginTop:8}}>
       <p className="text-muted">Public source · direct native dispatch unavailable. Use a reviewed, pinned source build in a private coordinator, or a separately isolated runner. A public runner label is not a security boundary.</p>
-      {coordinatorId?<Link className="btn btn-secondary" to={"/runners/"+encodeURIComponent(coordinatorId)}>Open private build coordinator →</Link>:<p className="text-muted">No unique private build coordinator is configured.</p>}
-      <p className="text-muted">Select the reviewed source target in the coordinator catalog. This does not start a build or change repository visibility.</p>
+      {coordinatorId?<Link className="btn btn-secondary" to={"/runners/"+encodeURIComponent(coordinatorId)}>Open dedicated RenderFarm runner →</Link>:<p className="text-muted">No dedicated private project runner configured. {owner.toLowerCase()==="derstyle" && repo.toLowerCase()==="renderfarm-studio" ? "Add an App runner registered to the private Buildverra-Lab repository with only the project label renderfarm-local. Stop the old public listener first; keep its history." : "Use a separate private coordinator with reviewed, pinned source or isolated execution."}</p>}
+      <p className="text-muted">The dedicated executor has its own build catalog, history and packages. No fallback to another project or change of source repository visibility.</p>
     </div>:error&&<p role="alert" style={{color:"var(--accent-yellow)",overflowWrap:"anywhere"}}>{error}</p>}
     <details style={{marginTop:8}}><summary style={{cursor:"pointer"}}>Workflow details</summary>
       <div style={{display:"flex",gap:8,flexWrap:"wrap",marginTop:8}}>

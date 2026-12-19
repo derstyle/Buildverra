@@ -217,7 +217,10 @@ impl RepoPackage {
     }
 }
 fn read_package(folder: PathBuf, receipt: PackageReceipt, run:u64, attempt:u64, legacy:bool)->Option<RepoPackage> {
-    if !safe_component(&receipt.filename) || !receipt.filename.to_ascii_lowercase().ends_with(".msi")
+    // The pinned RenderFarm coordinator writes ZIPs, not an MSI. Legacy ZIPs
+    // are review-only and can be opened as folders, never installed here.
+    let rf_zip=legacy && receipt.owner.eq_ignore_ascii_case("derstyle") && receipt.repo.eq_ignore_ascii_case("RenderFarm-Studio") && receipt.filename.ends_with(".zip");
+    if !safe_component(&receipt.filename) || !(receipt.filename.to_ascii_lowercase().ends_with(".msi")||rf_zip)
         || !safe_component(&receipt.job_name) || !safe_component(&receipt.version) {return None;}
     let package=plain_file(&folder,&receipt.filename).ok()?;
     plain_file(&folder,"SHA256SUMS.txt").ok()?;
@@ -264,6 +267,22 @@ fn repo_packages_at(base:&Path,owner:&str,repo:&str)->Vec<RepoPackage> {
                     let Some(folder)=child_dir(&root,&name) else {continue;};
                     let receipt=PackageReceipt{owner:owner.into(),repo:repo.into(),job_name:"local-build".into(),version:version.into(),filename:"Postverra.msi".into(),release_status:"review".into()};
                     if let Some(p)=read_package(folder,receipt,run,attempt,true) {out.push(p);}
+                }
+            }
+        }
+    }
+    if owner.eq_ignore_ascii_case("derstyle") && repo.eq_ignore_ascii_case("RenderFarm-Studio") {
+        if let Some(root)=child_dir(base,"RenderFarm-Studio").and_then(|p|child_dir(&p,"windows")){
+            if let Ok(entries)=std::fs::read_dir(&root) {
+                for entry in entries.flatten() {
+                    let name=entry.file_name().to_string_lossy().into_owned();
+                    let Some((run,attempt))=run_attempt(&name) else {continue;};
+                    let Some(folder)=child_dir(&root,&name) else {continue;};
+                    // Only the known pinned archive format. Never infer trust from filename.
+                    for filename in ["RenderFarm_Studio_Windows_0.9.23.zip","RenderFarm_Studio_Source_0.9.23.zip"]{
+                        let receipt=PackageReceipt{owner:owner.into(),repo:repo.into(),job_name:"renderfarm_0923".into(),version:"0.9.23".into(),filename:filename.into(),release_status:"review".into()};
+                        if let Some(p)=read_package(folder.clone(),receipt,run,attempt,true) {out.push(p);}
+                    }
                 }
             }
         }

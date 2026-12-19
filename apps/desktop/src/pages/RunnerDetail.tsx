@@ -14,7 +14,7 @@ import { DockerBadge } from "../components/DockerBadge";
 import { useJobSteps } from "../hooks/useJobSteps";
 import { useJobHistory } from "../hooks/useJobHistory";
 import { JobArtifactActions, useLocalJobArtifacts, distinctRunnerLogs, canInstallUpdate } from "../components/JobArtifactActions";
-import { PendingLabJobs, isLabQueueRunner } from "../components/PendingLabJobs";
+import { PendingLabJobs, isLabQueueRunner, labProject, projectSource, projectTitle, matchesLabProjectJob } from "../components/PendingLabJobs";
 import { BuildCommander, PackageArchive } from "../components/BuildCommander";
 import { RunnerWorkspace, type RunnerWorkspaceTab } from "../components/RunnerWorkspace";
 import { RunnerQuickSwitcher } from "../components/RunnerQuickSwitcher";
@@ -122,9 +122,14 @@ function RunnerDetailBody() {
     id,
     runner?.state === "busy",
   );
-  const { history, refresh: refreshHistory } = useJobHistory(id);
+  const { history: rawHistory, refresh: refreshHistory } = useJobHistory(id);
+  const project = labProject(runner);
+  const history = project ? rawHistory.filter(e => matchesLabProjectJob(project, e.job_name)) : rawHistory;
+  const legacyHistory = project ? rawHistory.filter(e => !matchesLabProjectJob(project, e.job_name)) : [];
+  const lastCompleted = runner?.last_completed_job && (!project || matchesLabProjectJob(project,runner.last_completed_job.job_name)) ? runner.last_completed_job : null;
   const artifactRunner = runners.find(r => r.config.id === id);
-  const localJobArtifacts = useLocalJobArtifacts(artifactRunner?.config.repo_owner,artifactRunner?.config.repo_name);
+  const source = projectSource(artifactRunner);
+  const localJobArtifacts = useLocalJobArtifacts(source?.owner,source?.repo,labProject(artifactRunner)==="buildverra");
   const [expandedHistoryIndices, setExpandedHistoryIndices] = useState<Set<number>>(new Set());
   const expandedHistoryRef = useRef<HTMLDivElement | null>(null);
   const [deletingHistoryEntries, setDeletingHistoryEntries] = useState<Set<string>>(new Set());
@@ -523,7 +528,7 @@ function RunnerDetailBody() {
                     {steps.filter(s=>s.status==="succeeded").slice(-1).map(s=><div key={s.number} className="text-muted">✓ Previous: {s.name}{s.started_at && s.completed_at ? " · "+formatUptime(Math.max(0,Math.floor((Date.parse(s.completed_at)-Date.parse(s.started_at))/1000))) : ""}</div>)}
                   </div>
                 </div>
-              ) : runner.last_completed_job ? (
+              ) : lastCompleted ? (
                 <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                   <div className="flex items-center gap-8">
                     <span
@@ -536,9 +541,9 @@ function RunnerDetailBody() {
                         whiteSpace: "nowrap",
                         flex: 1,
                       }}
-                      title={runner.last_completed_job.job_name}
+                      title={lastCompleted.job_name}
                     >
-                      {runner.last_completed_job.job_name}
+                      {lastCompleted.job_name}
                     </span>
                     <span
                       style={{
@@ -546,36 +551,36 @@ function RunnerDetailBody() {
                         fontWeight: 600,
                         padding: "2px 8px",
                         borderRadius: 4,
-                        background: runner.last_completed_job.succeeded
+                        background: lastCompleted.succeeded
                           ? "rgba(63, 185, 80, 0.15)"
                           : "rgba(218, 54, 51, 0.15)",
-                        color: runner.last_completed_job.succeeded
+                        color: lastCompleted.succeeded
                           ? "var(--accent-green)"
                           : "var(--accent-red)",
                         flexShrink: 0,
                       }}
                     >
-                      {runner.last_completed_job.succeeded ? "Succeeded" : "Failed"}
+                      {lastCompleted.succeeded ? "Succeeded" : "Failed"}
                     </span>
                   </div>
                   <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                    {formatUptime(runner.last_completed_job.duration_secs)}
-                    {runner.last_completed_job.branch && (
+                    {formatUptime(lastCompleted.duration_secs)}
+                    {lastCompleted.branch && (
                       <>
                         {" · "}
                         <span style={{ color: "var(--text-primary)" }}>
-                          {runner.last_completed_job.branch}
+                          {lastCompleted.branch}
                         </span>
                       </>
                     )}
-                    {runner.last_completed_job.pr_number != null && (
+                    {lastCompleted.pr_number != null && (
                       <span style={{ color: "var(--accent-blue)", marginLeft: 4 }}>
-                        PR #{runner.last_completed_job.pr_number}
+                        PR #{lastCompleted.pr_number}
                       </span>
                     )}
                   </div>
-                  {!runner.last_completed_job.succeeded &&
-                    runner.last_completed_job.error_message && (
+                  {!lastCompleted.succeeded &&
+                    lastCompleted.error_message && (
                       <div
                         style={{
                           fontSize: 11,
@@ -583,16 +588,16 @@ function RunnerDetailBody() {
                           opacity: 0.8,
                         }}
                       >
-                        {runner.last_completed_job.error_message}
+                        {lastCompleted.error_message}
                       </div>
                     )}
-                  {runner.last_completed_job.run_url && (
+                  {lastCompleted.run_url && (
                     <a
                       href="#"
                       onClick={(e) => {
                         e.preventDefault();
                         import("@tauri-apps/plugin-shell").then(({ open }) =>
-                          open(runner.last_completed_job!.run_url!),
+                          open(lastCompleted!.run_url!),
                         );
                       }}
                       style={{ fontSize: 12, color: "var(--accent-blue)" }}
@@ -623,7 +628,7 @@ function RunnerDetailBody() {
           </div>
         </div>
         <div className="bv-cockpit-artifact">
-            {!current_job && runner.last_completed_job && <JobArtifactActions hideInstalled files={localJobArtifacts} runUrl={runner.last_completed_job.run_url} succeeded={runner.last_completed_job.succeeded} jobName={runner.last_completed_job.job_name} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>}
+            {!current_job && lastCompleted && <JobArtifactActions hideInstalled files={localJobArtifacts} runUrl={lastCompleted.run_url} succeeded={lastCompleted.succeeded} jobName={lastCompleted.job_name} allowInstall={canInstallUpdate(runners,runnerConnectionError)}/>}
         </div>
 
         {!runnerConnectionError && runner.state === "offline" && isLabQueueRunner(runner) && <PendingLabJobs key={"queue-"+config.id} runner={runner} authenticated={isAuthenticated} startRunner={startRunner} />}
@@ -691,7 +696,7 @@ function RunnerDetailBody() {
                 </span>
               </div>
               <button
-                  disabled={clearingHistory || deleting}
+                  disabled={clearingHistory || deleting || legacyHistory.length > 0}
                   onClick={(e) => {
                     e.stopPropagation();
                     if (deleting) return;
@@ -714,7 +719,7 @@ function RunnerDetailBody() {
                     marginLeft: "auto",
                     opacity: clearingHistory ? 0.5 : 1,
                   }}
-                  title="Clear all history"
+                  title={legacyHistory.length ? "Legacy records preserved; delete individual project entries instead" : "Clear all history"}
                 >
                   {clearingHistory ? "Clearing..." : "Clear all"}
                 </button>
@@ -933,7 +938,7 @@ function RunnerDetailBody() {
                               </svg>
                             </a>
                           )}
-                          {entry.run_url &&
+                          {!project && entry.run_url &&
                             id &&
                             (() => {
                               const rerunState = rerunningEntries.get(entry.started_at);
@@ -1159,7 +1164,8 @@ function RunnerDetailBody() {
               <div className="bv-diagnostics">
                 <dl>
                   <dt>Runner</dt><dd>{config.name} · {config.id}</dd>
-                  <dt>Repository</dt><dd>{config.repo_owner}/{config.repo_name}</dd>
+                  <dt>Project</dt><dd>{projectTitle(runner)} · {source?.owner}/{source?.repo}</dd>
+                   <dt>Execution repository</dt><dd>{config.repo_owner}/{config.repo_name}</dd>
                   <dt>Labels</dt><dd>{config.labels.join(", ") || "None"}</dd>
                   <dt>Mode / Process ID</dt><dd>{config.mode} · {runner.pid ?? "Not running"}</dd>
                   <dt>Workspace</dt><dd>{config.work_dir}</dd>
@@ -1168,7 +1174,8 @@ function RunnerDetailBody() {
                   <dt>Runner state</dt><dd>{state}</dd>
                   {runner.error_message && <><dt>Last runner error</dt><dd>{runner.error_message}</dd></>}
                 </dl>
-                <EnvironmentManager key={config.id} scope={config.id} owner={config.repo_owner} repo={config.repo_name}/>
+                <>{legacyHistory.length > 0 && <details><summary>Legacy jobs on this executor ({legacyHistory.length})</summary><ul>{legacyHistory.map(e => <li key={e.started_at}>{e.job_name} · {e.started_at}{e.run_url && <> · <a href={e.run_url} target="_blank" rel="noreferrer">GitHub run</a></>}</li>)}</ul></details>}</>
+                <EnvironmentManager key={config.id} scope={config.id} owner={source?.owner||config.repo_owner} repo={source?.repo||config.repo_name}/>
               </div>
             ) : null,
           }} />

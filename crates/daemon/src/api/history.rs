@@ -91,6 +91,15 @@ pub async fn rerun_workflow(
 
     let run_id = parse_run_id(&req.run_url)
         .ok_or_else(|| (StatusCode::BAD_REQUEST, "Invalid run_url".to_string()))?;
+    // Legacy mixed coordinator runs can retain their old workflow/runner labels
+    // on a GitHub rerun. Dispatch a fresh project-bound target instead.
+    if super::repos::is_private_lab(&runner.config.repo_owner,&runner.config.repo_name) {
+        return Err((StatusCode::FORBIDDEN,"Use Build Commander to retry a project-bound build.".into()));
+    }
+    let prefix=format!("https://github.com/{}/{}/actions/runs/",runner.config.repo_owner,runner.config.repo_name);
+    if !req.run_url.to_ascii_lowercase().starts_with(&prefix.to_ascii_lowercase()) {
+        return Err((StatusCode::FORBIDDEN,"Run URL does not belong to this runner repository.".into()));
+    }
 
     let token = state.auth.token().await.ok_or_else(|| {
         (

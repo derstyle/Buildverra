@@ -41,7 +41,58 @@ mod tests {
 
 
 const LAB_API: &str = "https://api.github.com/repos/derstyle/Buildverra-Lab";
-const LAB_WORKFLOW: &str = "artifact-inspector.yml";
+// Compatibility adapter for the existing trusted private coordinator. Each
+// project has its own workflow and mutually exclusive registration label.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LabProject { Buildverra, RenderFarm }
+impl LabProject {
+    fn label(self) -> &'static str { match self { Self::Buildverra=>"buildverra-lab", Self::RenderFarm=>"renderfarm-local" } }
+    fn workflow(self) -> &'static str { match self { Self::Buildverra=>"artifact-inspector.yml", Self::RenderFarm=>"renderfarm-local.yml" } }
+    fn catalog(self) -> &'static str { match self { Self::Buildverra=>"build-targets-v2.json", Self::RenderFarm=>"build-targets-renderfarm.json" } }
+    fn title(self) -> &'static str { match self { Self::Buildverra=>"Buildverra", Self::RenderFarm=>"RenderFarm Studio" } }
+    fn accepts(self, target:&str) -> bool {
+        valid_lab_target(target) && match self {
+            Self::Buildverra=>target=="artifact-inspector" || target.starts_with("buildverra-"),
+            Self::RenderFarm=>target.starts_with("renderfarm-"),
+        }
+    }
+}
+fn lab_project(owner:&str, repo:&str, labels:&[String], mode:&crate::runner::types::RunnerMode) -> Option<LabProject> {
+    if !owner.eq_ignore_ascii_case("derstyle") || !repo.eq_ignore_ascii_case("Buildverra-Lab") || *mode!=crate::runner::types::RunnerMode::App { return None; }
+    let has=|p:LabProject| labels.iter().any(|l|l.eq_ignore_ascii_case(p.label()));
+    match (has(LabProject::Buildverra),has(LabProject::RenderFarm)) {
+        (true,false)=>Some(LabProject::Buildverra),
+        (false,true)=>Some(LabProject::RenderFarm),
+        _=>None,
+    }
+}
+fn project_for_runner(r:&crate::runner::types::RunnerInfo)->Option<LabProject>{
+    lab_project(&r.config.repo_owner,&r.config.repo_name,&r.config.labels,&r.config.mode)
+}
+pub(super) fn is_private_lab(owner:&str,repo:&str)->bool{
+    owner.eq_ignore_ascii_case("derstyle") && repo.eq_ignore_ascii_case("Buildverra-Lab")
+}
+async fn scoped_lab_runner(state:&AppState,id:&str)->Result<(crate::runner::types::RunnerInfo,LabProject),RepoError>{
+    let runners=state.runner_manager.list().await;
+    let runner=runners.iter().find(|r|r.config.id==id).ok_or((StatusCode::NOT_FOUND,"Runner not found".into()))?;
+    let project=project_for_runner(runner).ok_or((StatusCode::FORBIDDEN,"Runner has no exclusive private project binding".into()))?;
+    if runners.iter().filter(|r|project_for_runner(r)==Some(project)).count()!=1{
+        return Err((StatusCode::CONFLICT,"More than one local runner matches this project. Configure a unique runner.".into()));
+    }
+    Ok((runner.clone(),project))
+}
+async fn confirm_lab_executor(client:&reqwest::Client,token:&str,runner:&crate::runner::types::RunnerInfo,project:LabProject)->Result<(),RepoError>{
+    let remote=repo_json(client,token,&format!("{LAB_API}/actions/runners?per_page=100")).await?;
+    let list=remote["runners"].as_array().ok_or(repo_bad("Runner status unavailable"))?;
+    if remote["total_count"].as_u64().unwrap_or(u64::MAX)>list.len() as u64 {return Err(repo_bad("Cannot verify all registered runners"));}
+    let has=|r:&serde_json::Value,p:LabProject|r["labels"].as_array().is_some_and(|ls|ls.iter().any(|l|l["name"].as_str().is_some_and(|n|n.eq_ignore_ascii_case(p.label()))));
+    let candidates:Vec<_>=list.iter().filter(|r|has(r,project)).collect();
+    let other=if project==LabProject::Buildverra {LabProject::RenderFarm}else{LabProject::Buildverra};
+    if candidates.len()!=1 || has(candidates[0],other) || candidates[0]["name"].as_str()!=Some(runner.config.name.as_str()) || candidates[0]["status"].as_str()!=Some("online") || candidates[0]["busy"].as_bool()!=Some(false) {
+        return Err((StatusCode::CONFLICT,"GitHub must confirm the unique idle project executor with no other project label.".into()));
+    }
+    Ok(())
+}
 static DISPATCH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 async fn lab_client(state: &AppState) -> Result<(reqwest::Client, String), (StatusCode, String)> {
@@ -60,15 +111,19 @@ async fn lab_client(state: &AppState) -> Result<(reqwest::Client, String), (Stat
     Ok((client,token))
 }
 
-async fn lab_runs(client: &reqwest::Client, token: &str) -> Result<Vec<serde_json::Value>, (StatusCode,String)> {
-    let resp = client.get(format!("{LAB_API}/actions/workflows/{LAB_WORKFLOW}/runs"))
-        .query(&[("branch","main"),("event","workflow_dispatch"),("per_page","10")])
+async fn lab_runs(client: &reqwest::Client, token: &str, project:LabProject) -> Result<Vec<serde_json::Value>, (StatusCode,String)> {
+    let resp = client.get(format!("{LAB_API}/actions/workflows/{}/runs",project.workflow()))
+        .query(&[("branch","main"),("event","workflow_dispatch"),("per_page","100")])
         .bearer_auth(token).header("User-Agent","Buildverra").send().await
         .map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
     if !resp.status().is_success() { return Err((StatusCode::BAD_GATEWAY,format!("GitHub run lookup: HTTP {}",resp.status()))); }
     let data: serde_json::Value = resp.json().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
     let runs = data["workflow_runs"].as_array().ok_or((StatusCode::BAD_GATEWAY,"Missing workflow runs".into()))?;
-    Ok(runs.iter().map(|r| serde_json::json!({
+    // Completed runs from the old mixed catalog cannot be attributed from
+    // workflow ID alone. Keep them in physical runner history, not project status.
+    // Unknown active legacy runs must still block dispatch until resolved.
+    let prefix=match project{LabProject::Buildverra=>"Buildverra project: ",LabProject::RenderFarm=>"RenderFarm project: "};
+    Ok(runs.iter().filter(|r| r["display_title"].as_str().is_some_and(|v|v.starts_with(prefix)) || r["status"].as_str()!=Some("completed")).map(|r| serde_json::json!({
         "id":r["id"], "status":r["status"], "conclusion":r["conclusion"],
         "created_at":r["created_at"], "run_started_at":r["run_started_at"],
         "updated_at":r["updated_at"], "run_attempt":r["run_attempt"]
@@ -102,14 +157,14 @@ fn supported_lab_targets(targets: Vec<String>) -> Result<Vec<String>, (StatusCod
     }
     Ok(supported)
 }
-async fn lab_targets(client: &reqwest::Client, token: &str) -> Result<Vec<String>, (StatusCode,String)> {
+async fn lab_targets(client: &reqwest::Client, token: &str, project:LabProject) -> Result<Vec<String>, (StatusCode,String)> {
     // v1 is kept for installations up to 0.0.24. Never make them parse
     // target namespaces they don't support.
-    let mut resp = client.get(format!("{LAB_API}/contents/build-targets-v2.json"))
+    let mut resp = client.get(format!("{LAB_API}/contents/{}",project.catalog()))
         .query(&[("ref","main")]).bearer_auth(token)
         .header("User-Agent","Buildverra").header("Accept","application/vnd.github.raw+json")
         .send().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
-    if resp.status() == reqwest::StatusCode::NOT_FOUND {
+    if project==LabProject::Buildverra && resp.status() == reqwest::StatusCode::NOT_FOUND {
         resp = client.get(format!("{LAB_API}/contents/build-targets.json"))
             .query(&[("ref","main")]).bearer_auth(token)
             .header("User-Agent","Buildverra").header("Accept","application/vnd.github.raw+json")
@@ -117,7 +172,9 @@ async fn lab_targets(client: &reqwest::Client, token: &str) -> Result<Vec<String
     }
     if !resp.status().is_success() { return Err((StatusCode::BAD_GATEWAY,format!("Lab target catalog: HTTP {}",resp.status()))); }
     let targets: Vec<String> = resp.json().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
-    supported_lab_targets(targets)
+    let scoped=supported_lab_targets(targets)?.into_iter().filter(|t|project.accepts(t)).collect::<Vec<_>>();
+    if scoped.is_empty() {return Err((StatusCode::BAD_GATEWAY,"No valid targets for this project".into()));}
+    Ok(scoped)
 }
 
 #[cfg(test)]
@@ -136,15 +193,16 @@ fn unsupported_catalog_entries_cannot_hide_or_duplicate_valid_builds() {
     assert!(supported_lab_targets(vec!["buildverra-025".into();201]).is_err());
 }
 
-pub async fn lab_build_status(State(state): State<AppState>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
+pub async fn lab_build_status(State(state): State<AppState>, axum::extract::Path(id):axum::extract::Path<String>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
+    let (_,project)=scoped_lab_runner(&state,&id).await?;
     let (client, token) = lab_client(&state).await?;
-    let runs = lab_runs(&client,&token).await?;
-    let targets = lab_targets(&client,&token).await?;
-    Ok(Json(serde_json::json!({"runs":runs,"targets":targets})))
+    let runs = lab_runs(&client,&token,project).await?;
+    let targets = lab_targets(&client,&token,project).await?;
+    Ok(Json(serde_json::json!({"runs":runs,"targets":targets,"project":project.title()})))
 }
 
-pub async fn lab_build_dispatch(State(state): State<AppState>, Json(request): Json<serde_json::Value>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
-    let target = request["target"].as_str().unwrap_or("artifact-inspector");
+pub async fn lab_build_dispatch(State(state): State<AppState>, axum::extract::Path(id):axum::extract::Path<String>, Json(request): Json<serde_json::Value>) -> Result<Json<serde_json::Value>,(StatusCode,String)> {
+    let target = request["target"].as_str().ok_or(repo_bad("Select a build target"))?;
     let performance = request["performance"].as_str().unwrap_or("balanced");
     let parallel_runners = request["parallel_runners"].as_u64().unwrap_or(1);
     if !(1..=10).contains(&parallel_runners) { return Err((StatusCode::BAD_REQUEST,"Invalid parallel runner budget".into())); }
@@ -152,14 +210,20 @@ pub async fn lab_build_dispatch(State(state): State<AppState>, Json(request): Js
         return Err((StatusCode::BAD_REQUEST,"Unsupported Lab build target or performance profile".into()));
     }
     let _guard = DISPATCH_LOCK.lock().await;
+    let (runner,project)=scoped_lab_runner(&state,&id).await?;
+    if !project.accepts(target) {return Err((StatusCode::FORBIDDEN,"Target belongs to a different project".into()));}
+    if runner.state!=crate::runner::state::RunnerState::Online || runner.current_job.is_some() {
+        return Err((StatusCode::CONFLICT,"Start this project runner and wait until it is idle. No other runner will be used.".into()));
+    }
     let (client, token) = lab_client(&state).await?;
-    let targets = lab_targets(&client,&token).await?;
+    let targets = lab_targets(&client,&token,project).await?;
+    confirm_lab_executor(&client,&token,&runner,project).await?;
     if !targets.iter().any(|t| t == target) { return Err((StatusCode::BAD_REQUEST,"Target is not in the current private Lab catalog".into())); }
-    let runs = lab_runs(&client,&token).await?;
+    let runs = lab_runs(&client,&token,project).await?;
     if runs.iter().any(|r| r["status"].as_str() != Some("completed")) {
         return Err((StatusCode::CONFLICT,"A Lab package build is already active. Do not start it twice.".into()));
     }
-    let resp = client.post(format!("{LAB_API}/actions/workflows/{LAB_WORKFLOW}/dispatches"))
+    let resp = client.post(format!("{LAB_API}/actions/workflows/{}/dispatches",project.workflow()))
         .bearer_auth(&token).header("User-Agent","Buildverra")
         .json(&serde_json::json!({"ref":"main","inputs":{"upload_to_github":false,"target":target,"performance":performance,"parallel_runners":parallel_runners.to_string()}}))
         .send().await.map_err(|e| (StatusCode::BAD_GATEWAY,e.to_string()))?;
@@ -241,6 +305,7 @@ async fn repo_json(client:&reqwest::Client,token:&str,url:&str) -> Result<serde_
 }
 async fn read_repository_plan(state:&AppState,owner:&str,repo:&str) -> Result<(reqwest::Client,String,String,String,Option<RepositoryBuildPlan>),RepoError> {
     if !safe_repo_part(owner)||!safe_repo_part(repo) {return Err(repo_bad("Invalid repository"));}
+    if is_private_lab(owner,repo) { return Err((StatusCode::FORBIDDEN,"Use the project-bound private coordinator runner.".into())); }
     let token=state.auth.token().await.ok_or((StatusCode::UNAUTHORIZED,"Sign in to GitHub first".into()))?;
     let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(12)).redirect(reqwest::redirect::Policy::none()).build().map_err(|e|(StatusCode::BAD_GATEWAY,e.to_string()))?;
     let base=format!("https://api.github.com/repos/{owner}/{repo}");
@@ -326,4 +391,24 @@ fn repository_plan_rejects_unsafe_workflow_and_unknown_tool() {
     p.workflow="../evil.yml".into(); assert!(!valid_plan(&p));
     p.workflow="local.yml".into();p.tools.push("arbitrary.package".into());assert!(!valid_plan(&p));
     p.tools.pop();p.runner_label="self-hosted".into();assert!(!valid_plan(&p));
+}
+
+#[cfg(test)]
+#[test]
+fn lab_project_bindings_reject_cross_project_and_public_listener() {
+    use crate::runner::types::RunnerMode;
+    let bv=vec!["buildverra-lab".to_owned()];
+    let rf=vec!["renderfarm-local".to_owned()];
+    let dual=vec!["buildverra-lab".to_owned(),"renderfarm-local".to_owned()];
+    assert_eq!(lab_project("derstyle","Buildverra-Lab",&bv,&RunnerMode::App),Some(LabProject::Buildverra));
+    assert_eq!(lab_project("DERSTYLE","buildverra-lab",&rf,&RunnerMode::App),Some(LabProject::RenderFarm));
+    assert_eq!(lab_project("derstyle","RenderFarm-Studio",&rf,&RunnerMode::App),None);
+    assert_eq!(lab_project("derstyle","Buildverra-Lab",&dual,&RunnerMode::App),None);
+    assert_eq!(lab_project("derstyle","Buildverra-Lab",&rf,&RunnerMode::Container),None);
+    assert!(LabProject::Buildverra.accepts("buildverra-028"));
+    assert!(!LabProject::Buildverra.accepts("renderfarm-0923"));
+    assert!(LabProject::RenderFarm.accepts("renderfarm-0923"));
+    assert!(!LabProject::RenderFarm.accepts("buildverra-028"));
+    assert!(!LabProject::RenderFarm.accepts("artifact-inspector"));
+    assert_ne!(LabProject::Buildverra.workflow(),LabProject::RenderFarm.workflow());
 }

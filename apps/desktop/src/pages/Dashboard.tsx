@@ -1,3 +1,4 @@
+import { projectSource } from "../components/PendingLabJobs";
 import { ThermalPanel } from "../components/ThermalMonitor";
 import { ResourceMonitor } from "../components/ResourceMonitor";
 import { useMemo, useState } from "react";
@@ -57,7 +58,7 @@ export function Dashboard() {
     for (const runner of runners) {
       if (runner.config.group_id) {
         const nameMatch = runner.config.name.toLowerCase().includes(q);
-        const repoMatch = `${runner.config.repo_owner}/${runner.config.repo_name}`
+        const repoMatch = `${projectSource(runner)?.owner}/${projectSource(runner)?.repo}`
           .toLowerCase()
           .includes(q);
         // Also match on group name prefix
@@ -76,7 +77,7 @@ export function Dashboard() {
       if (!r.config.group_id) {
         return (
           r.config.name.toLowerCase().includes(q) ||
-          `${r.config.repo_owner}/${r.config.repo_name}`.toLowerCase().includes(q)
+          `${projectSource(r)?.owner}/${projectSource(r)?.repo}`.toLowerCase().includes(q)
         );
       }
       return false;
@@ -91,7 +92,7 @@ export function Dashboard() {
       if (
         runner.config.group_id &&
         (runner.config.name.toLowerCase().includes(q) ||
-          `${runner.config.repo_owner}/${runner.config.repo_name}`.toLowerCase().includes(q))
+          `${projectSource(runner)?.owner}/${projectSource(runner)?.repo}`.toLowerCase().includes(q))
       ) {
         forced.add(runner.config.group_id);
       }

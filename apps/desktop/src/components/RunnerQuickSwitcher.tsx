@@ -1,3 +1,4 @@
+import { projectSource } from "./PendingLabJobs";
 import { Link, useNavigate } from "react-router-dom";
 import type { RunnerInfo } from "../api/types";
 
@@ -15,7 +16,7 @@ export function RunnerQuickSwitcher({runners,activeId,stale=false}: {
         const state = stale ? "Last known: "+r.state : r.state;
         return <Link key={r.config.id} className="bv-runner-switch-link" to={"/runners/"+encodeURIComponent(r.config.id)}
           aria-current={r.config.id===activeId?"page":undefined} aria-label={r.config.name+" · "+state}
-          title={r.config.repo_owner+"/"+r.config.repo_name+" · "+state}>
+          title={projectSource(r)?.owner+"/"+projectSource(r)?.repo+" · "+state}>
           <span className="bv-runner-switch-dot" data-state={stale?"unknown":r.state} aria-hidden="true"/>
           <span className="bv-runner-switch-name">{r.config.name}</span>
         </Link>;

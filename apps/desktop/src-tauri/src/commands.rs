@@ -548,16 +548,18 @@ pub fn send_notification(title: String, body: String, icon_path: String) -> Resu
 
 
 #[tauri::command]
-pub async fn lab_build_status(state: State<'_, AppState>) -> Result<serde_json::Value,String> {
+pub async fn lab_build_status(state: State<'_, AppState>, runner_id:String) -> Result<serde_json::Value,String> {
     let client = state.client.lock().await.clone_connection();
-    let body = client.request("GET","/lab/build",None).await?;
+    if runner_id.is_empty() || !runner_id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'){return Err("Invalid runner ID".into());}
+    let body = client.request("GET",&format!("/lab/build/{runner_id}"),None).await?;
     serde_json::from_str(&body).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub async fn lab_build_dispatch(state: State<'_, AppState>, target: String, performance: String, parallel_runners: Option<u32>) -> Result<serde_json::Value,String> {
+pub async fn lab_build_dispatch(state: State<'_, AppState>, runner_id:String, target: String, performance: String, parallel_runners: Option<u32>) -> Result<serde_json::Value,String> {
     let client = state.client.lock().await.clone_connection();
-    let body = client.request("POST","/lab/build",Some(serde_json::json!({"target":target,"performance":performance,"parallel_runners":parallel_runners.unwrap_or(1)}).to_string())).await?;
+    if runner_id.is_empty() || !runner_id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'-'){return Err("Invalid runner ID".into());}
+    let body = client.request("POST",&format!("/lab/build/{runner_id}"),Some(serde_json::json!({"target":target,"performance":performance,"parallel_runners":parallel_runners.unwrap_or(1)}).to_string())).await?;
     serde_json::from_str(&body).map_err(|e| e.to_string())
 }
 

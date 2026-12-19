@@ -1,3 +1,4 @@
+import { projectSource } from "./PendingLabJobs";
 import { ProcessActivity } from "./ProcessActivity";
 import { Fragment, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
@@ -146,7 +147,8 @@ export function RunnerTable({
     for (const runner of runners) {
       if (runner.config.group_id) {
         const prefix = runner.config.name.replace(/-\d+$/, "");
-        const repo = `${runner.config.repo_owner}/${runner.config.repo_name}`;
+        const source = projectSource(runner);
+        const repo = `${source?.owner}/${source?.repo}`;
         const key = `${prefix}::${repo}`;
         const existing = mergedMap.get(key) ?? [];
         existing.push(runner);
@@ -353,7 +355,7 @@ function RunnerRow({
       <button type="button" aria-label={runner.config.name} className="font-mono" style={{background:"none",border:0,padding:0,color:"var(--text-primary)",fontSize:15,fontWeight:600,textAlign:"left",cursor:"pointer",overflowWrap:"anywhere"}} onClick={onClick} disabled={loading}>{runner.config.name}<span aria-hidden="true"> ↗</span></button>
       {stale?<span className="text-muted">Last known: {runner.state}</span>:<StatusBadge state={runner.state}/>}
     </div>
-    <div className="text-muted" style={{fontSize:12,overflowWrap:"anywhere"}}>{runner.config.repo_owner}/{runner.config.repo_name} {runner.config.mode==="container"&&<DockerBadge/>}{runner.config.mode==="service"&&<SvcBadge/>}</div>
+    <div className="text-muted" style={{fontSize:12,overflowWrap:"anywhere"}}>{projectSource(runner)?.owner}/{projectSource(runner)?.repo} {runner.config.mode==="container"&&<DockerBadge/>}{runner.config.mode==="service"&&<SvcBadge/>}</div>
     <div style={{minHeight:50,display:"grid",gap:5}}>
       {runner.state==="busy"?<><div style={{fontSize:13,overflowWrap:"anywhere"}}>{runner.current_job||"Current job"}</div><ProcessActivity compact jobStartedAt={runner.job_started_at} stale={stale} showTimerControl/></>:runner.last_completed_job?<LastJobSummary runner={runner}/>:<span className="text-muted" style={{fontSize:12}}>No completed job</span>}
       {runner.error_message&&<div role="status" title={runner.error_message} style={{color:"var(--accent-red)",fontSize:12,overflowWrap:"anywhere"}}>{runner.error_message}</div>}
@@ -418,7 +420,7 @@ function RunnerRow({
               {runner.config.mode === "container" && <DockerBadge />}
               {!inGroup && (
                 <span style={{ fontSize: 11, color: "var(--text-secondary)" }}>
-                  {runner.config.repo_owner}/{runner.config.repo_name}
+                  {projectSource(runner)?.owner}/{projectSource(runner)?.repo}
                 </span>
               )}
             </div>

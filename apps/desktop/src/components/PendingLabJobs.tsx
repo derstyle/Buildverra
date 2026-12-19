@@ -4,10 +4,29 @@ import { Link } from "react-router-dom";
 import type { RunnerInfo } from "../api/types";
 
 type LabRun = { id: number; status: string };
-export function isLabQueueRunner(runner: RunnerInfo) {
+export type LabProject = "buildverra" | "renderfarm";
+export function labProject(runner: RunnerInfo | undefined): LabProject | null {
+  if (!runner) return null;
   const c = runner.config;
-  return c.repo_owner === "derstyle" && c.repo_name === "Buildverra-Lab"
-    && c.labels.includes("buildverra-lab") && c.mode.toLowerCase() === "app";
+  if (c.repo_owner.toLowerCase() !== "derstyle" || c.repo_name.toLowerCase() !== "buildverra-lab" || c.mode.toLowerCase() !== "app") return null;
+  const labels=c.labels.map(l=>l.toLowerCase());
+  const bv=labels.includes("buildverra-lab"), rf=labels.includes("renderfarm-local");
+  return bv===rf ? null : bv ? "buildverra" : "renderfarm";
+}
+export function matchesLabProjectJob(project:LabProject, jobName:string): boolean {
+  return project==="buildverra" ? /^self_build_\d+$/.test(jobName) || jobName==="package" : /^renderfarm_\d+$/.test(jobName);
+}
+export function isLabQueueRunner(runner: RunnerInfo) { return labProject(runner)!==null; }
+export function projectSource(runner:RunnerInfo|undefined): {owner:string;repo:string}|null {
+  if(!runner)return null;
+  const project=labProject(runner);
+  if(project==="buildverra")return {owner:"derstyle",repo:"Buildverra"};
+  if(project==="renderfarm")return {owner:"derstyle",repo:"RenderFarm-Studio"};
+  return {owner:runner.config.repo_owner,repo:runner.config.repo_name};
+}
+export function projectTitle(runner:RunnerInfo): string {
+  const project=labProject(runner);
+  return project==="buildverra"?"Buildverra":project==="renderfarm"?"RenderFarm Studio":runner.config.repo_name;
 }
 export function queueSummary(runs: LabRun[]) {
   return {
@@ -38,7 +57,7 @@ export function PendingLabJobs({ runner, authenticated, startRunner }: {
       if (!alive || inFlight) return;
       inFlight = true; setRefreshing(true);
       try {
-        const response = await invoke<{ runs: LabRun[] }>("lab_build_status");
+        const response = await invoke<{ runs: LabRun[] }>("lab_build_status",{runnerId:runner.config.id});
         if (alive) { setRuns(response.runs); setChecked(true); setError(""); }
       } catch(e) { if (alive) { setChecked(false); setError(String(e)); } }
       finally { inFlight = false; if (alive) setRefreshing(false); }
@@ -57,7 +76,7 @@ export function PendingLabJobs({ runner, authenticated, startRunner }: {
     lock.current = true; setStarting(true); setActionError("");
     try {
       // Never dispatch or re-run a workflow here: GitHub assigns the already queued job.
-      const current = await invoke<{ runs: LabRun[] }>("lab_build_status");
+      const current = await invoke<{ runs: LabRun[] }>("lab_build_status",{runnerId:runner.config.id});
       if (!queueSummary(current.runs).queued.length) throw new Error("No queued Lab workflow remains.");
       await startRunner(runner.config.id);
       // Parent unmounts this panel once the runner starts.
@@ -72,7 +91,7 @@ export function PendingLabJobs({ runner, authenticated, startRunner }: {
   const run = queued[0] ?? waiting[0] ?? active[0];
   return <section className="card" aria-label="Pending Lab jobs" style={{padding:"8px 12px",minHeight:62,boxSizing:"border-box",display:"flex",alignItems:"center",gap:12,flexWrap:"wrap"}}>
     <div style={{flex:"1 1 270px",minWidth:0}}>
-      <div style={{fontWeight:600,fontSize:13}}>Pending jobs <span className="text-muted">· Private Lab</span></div>
+      <div style={{fontWeight:600,fontSize:13}}>Pending jobs <span className="text-muted">· {projectTitle(runner)}</span></div>
       <div className="text-muted" style={{fontSize:12,overflow:"hidden",whiteSpace:"nowrap",textOverflow:"ellipsis"}} title={error || message}>{message}{checked && run ? " · #" + run.id : ""}</div>
       {actionError && <div role="alert" style={{fontSize:12,color:"var(--accent-red)"}}>{actionError}</div>}
     </div>

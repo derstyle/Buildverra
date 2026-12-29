@@ -71,6 +71,19 @@ Our first successful package could not be uploaded because the artifact quota wa
 
 [Report an issue](https://github.com/derstyle/Buildverra/issues) · [Follow the source](https://github.com/derstyle/Buildverra/tree/dev/runner-switch-027) · [Support development](https://github.com/sponsors/derstyle)
 
+## The people and tools behind Buildverra
+
+Buildverra is an independent, human-led open-source project developed at dampfrad-LABS with AI-assisted engineering and automation.
+
+| Contributor / role | Contribution |
+| --- | --- |
+| [Tim (derstyle)](https://github.com/derstyle) | Founder, product direction, development and real-world testing |
+| Chatty (ChatGPT / Codex) | AI-assisted software engineering, architecture, UX and testing support |
+| Gitty | Our nickname for GitHub integration and build-automation assistance |
+| [Asaf (aGallea)](https://github.com/aGallea) | Original creator of HomeRun, the upstream foundation of Buildverra |
+
+AI assistance is acknowledged transparently; it does not represent additional human maintainers or imply an affiliation with OpenAI or GitHub. Tim remains responsible for product decisions and releases.
+
 ## License & credits
 
 **Thank you, aGallea.** Buildverra stands on the shoulders of HomeRun. The original Rust daemon, Tauri desktop UI and self-hosted runner management gave us a real starting point. Our goal is to extend that work for independent developers, not to obscure where it came from. Visit and support the [original project](https://github.com/aGallea/homerun) and its [creator](https://github.com/aGallea).

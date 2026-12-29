@@ -7,7 +7,7 @@
 
 **Free & open source · Windows x64 developer preview · MIT**
 
-[Product website](https://dampfrad-labs.dampfrad-labs.workers.dev/en/buildverra/) · [Deutsch](https://dampfrad-labs.dampfrad-labs.workers.dev/buildverra/) · [Latest tested source: 0.0.27](https://github.com/derstyle/Buildverra/tree/891c4eb834908aefe2f560ae40bdce37bfef553c) · [Release status](https://github.com/derstyle/Buildverra/releases)
+[Product website](https://dampfrad-labs.de/en/buildverra/) · [Deutsch](https://dampfrad-labs.de/buildverra/) · [Latest tested source: 0.0.27](https://github.com/derstyle/Buildverra/tree/891c4eb834908aefe2f560ae40bdce37bfef553c) · [Release status](https://github.com/derstyle/Buildverra/releases) · [Contact](https://dampfrad-labs.de/en/contact/)
 
 </div>
 
@@ -92,4 +92,8 @@ An independent fork of [HomeRun 0.9.1](https://github.com/aGallea/homerun), upst
 
 Hardware monitoring credit: [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (MPL-2.0 and upstream third-party terms). Hardware availability varies; redistribution review remains part of public release acceptance.
 
-Built at **[dampfrad-LABS](https://dampfrad-labs.dampfrad-labs.workers.dev/buildverra/)** · independent development, part of the Verra family.
+Built at **[dampfrad-LABS](https://dampfrad-labs.de/buildverra/)** · independent development, part of the Verra family.
+
+## Contact & collaboration
+
+For general enquiries, private support and partnerships: [Contact dampfrad-LABS](https://dampfrad-labs.de/en/contact/) · [Kontakt (DE)](https://dampfrad-labs.de/contact/). Please keep personal data and credentials out of public issues.
